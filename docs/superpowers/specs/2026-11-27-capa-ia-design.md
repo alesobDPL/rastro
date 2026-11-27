@@ -321,7 +321,7 @@ eval/evaluate.py       # ablación, sealed, varias corridas
 | `evidence` como código cerrado; sensibilidad tomada de la tabla de F1 | Claude | **Propuesto** |
 | Topes: USD 0,15 por escaneo y USD 1,50 acumulado en F2; 300 columnas; 4.000 tokens de salida por llamada; esfuerzo `low` | Claude | **Propuesto** |
 | Estimación por caracteres sin tokenizador | Claude | **Propuesto** |
-| N7 y N8 en el lote 1 | Claude | **Propuesto** |
+| N7 y N8 en el lote 1 | Claude | **Aprobado** el 2026-11-27 (con el plan, tarea T4) |
 | Conjunto sellado: `rrhh` y `municipio`; 2B se integra tras congelar el prompt | Claude | **Propuesto** |
 | Sin `gpt-6.1-terra` ni `sol`: un modelo barato junto con luna | Propietario | **Aprobado** el 2026-11-27 |
 | Modelo por defecto `gpt-6-luna`; M3 compara `none` con `low`, más `gpt-5-nano` si M3 se hace antes del 2026-12-11 | Claude | **Propuesto** (no hay un modelo más pequeño vigente, §7.7) |
