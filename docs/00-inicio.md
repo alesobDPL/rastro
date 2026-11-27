@@ -4,9 +4,9 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 ## Estado actual · actualizado 2026-11-27
 
-- **Fase:** F1 terminada y en `main` (push a origin, 2026-11-27); E8 (N1–N3) integrado en `feat/endurecer-cli-escaneo` (sin merge a `main`); F2 con spec **Aprobado** (2026-11-27) y plan **Aprobado** (2026-11-27); rama `feat/capa-ia`.
-- **Funcionalidad activa:** ninguna. Endurecimiento del CLI (E8) en `feat/endurecer-cli-escaneo`: `--sample-size` ≥ 1, `connect_timeout` 10 s por defecto, validación de `-o`.
-- **Lote en curso:** ninguno. E1–E8 integrados; 262 pruebas, ruff OK en la rama.
+- **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (T1) por redactar.
+- **Lote en curso:** ninguno. E1–E8 integrados; 262 pruebas, ruff OK en `main`.
 - **Último avance:** E8 aceptado por el propietario e integrado (2026-11-27). Spec F2 (capa IA, solo OpenAI, tope USD 1,50 acumulado) aprobado por el propietario (2026-11-27), con la corrección de modelos en la hoja de ruta y en el spec de F1.
 - **Bloqueos:** ninguno.
 - **Siguiente paso:** subagente Opus: redactar el encargo del lote 0 de F2 (T1: contrato v2, `LLMClient`/`FakeClient`, lectura v1/v2 en `evaluate.py`); Sonnet: comprobarlo, marcarlo `listo` y lanzarlo. La clave de OpenAI solo se pide en H2, por variable de entorno.
