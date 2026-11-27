@@ -57,18 +57,19 @@ def test_scan_builds_contract():
     scan = run_scan(connector, settings, progress.append)
 
     assert Scan.from_json(scan.to_json()) == scan
-    assert scan.schema_version == "1"
+    assert scan.schema_version == "2"
+    assert all(column.llm_review is None for table in scan.tables for column in table.columns)
     assert scan.rastro_version == __version__
     assert scan.started_at.tzinfo is UTC and scan.finished_at.tzinfo is UTC
     assert scan.started_at <= scan.finished_at
     assert scan.source == connector.source()
     assert scan.summary.model_dump() == {
         "tables": 2, "columns": 3, "personal": 2, "sensitive": 1, "ambiguous": 1,
-        "failed_tables": 0,
+        "failed_tables": 0, "llm": None,
     }
     assert scan.settings.model_dump() == {
         "sample_size": 7, "schemas": ["public"], "excluded_tables": ["public.tmp_*"],
-        "layers": ["name", "pattern"],
+        "layers": ["name", "pattern"], "llm": None,
     }
     assert connector.list_args == (["public"], ["public.tmp_*"])
     assert connector.sample_calls == [("contactos", 7)]

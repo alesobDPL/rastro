@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from eval.evaluate import LabelRow, evaluate, load_labels, main
+from eval.evaluate import LabelRow, evaluate, load_labels, load_scan, main
 from rastro.detection.thresholds import CONFIDENCE_THRESHOLD
 from rastro.models import Column, Detector, Finding, Scan, Status, Suppression, Table
 
@@ -325,3 +325,109 @@ def test_main_invalid_arguments_exit_with_code_two(capsys):
 
     assert error.value.code == 2
     assert capsys.readouterr().err == "Los argumentos no son válidos. Consulte --help.\n"
+
+
+@pytest.fixture
+def legacy_scan():
+    return {
+        "schema_version": "1", "rastro_version": "0.0.0",
+        "started_at": "2026-11-27T00:00:00Z", "finished_at": "2026-11-27T00:00:00Z",
+        "source": {
+            "engine": "postgresql", "database": "prueba", "user": "lector",
+            "host": None, "port": None,
+        },
+        "settings": {"sample_size": 1, "schemas": [], "excluded_tables": [], "layers": ["name"]},
+        "summary": {
+            "tables": 1, "columns": 1, "personal": 1, "sensitive": 0,
+            "ambiguous": 0, "failed_tables": 0,
+        },
+        "tables": [{
+            "schema": "orbita", "name": "bitacora_lunar", "estimated_rows": 1,
+            "sampled_rows": 1, "error": None, "columns": [{
+                "name": "firma_orbital", "data_type": "text", "nullable": True,
+                "null_ratio": 0.0, "status": "personal", "sensitive": False,
+                "categories": ["identifier"], "masked_samples": [],
+                "findings": [{
+                    "category": "identifier", "sensitivity": "low", "confidence": 1.0,
+                    "detector": "name", "rule_id": "firma", "evidence": "firma",
+                }],
+                "suppressed": [{"detector": "name", "rule_id": "codigo", "context": "lunar"}],
+            }],
+        }],
+    }
+
+
+def test_reads_v1_json(legacy_scan, tmp_path):
+    text = json.dumps(legacy_scan)
+    migrated = load_scan(text)
+    current = Scan.model_validate({**legacy_scan, "schema_version": "2"})
+    assert migrated == load_scan(current.to_json()) == current
+    labels = [_label("firma_orbital", personal=True, schema="orbita", table="bitacora_lunar")]
+    assert evaluate(migrated, labels) == evaluate(current, labels)
+    assert evaluate(migrated, labels).splits["dev"].tp == 1
+    args = _cli_args(tmp_path, current, labels)
+    Path(args[0]).write_text(text, encoding="utf-8")
+    assert main(args) == 0
+
+
+@pytest.mark.parametrize("field", [
+    "settings", "summary", "llm_review", "layers", "findings", "suppressed", "schema_version",
+])
+def test_rejects_v2_fields_in_v1_and_unknown_version(legacy_scan, tmp_path, capsys, field):
+    column = legacy_scan["tables"][0]["columns"][0]
+    if field in ("settings", "summary"):
+        legacy_scan[field]["llm"] = None
+    elif field == "llm_review":
+        column[field] = None
+    elif field == "layers":
+        legacy_scan["settings"][field].append("llm")
+    elif field == "schema_version":
+        legacy_scan[field] = "3"
+    else:
+        column[field][0]["detector"] = "llm"
+
+    text = json.dumps(legacy_scan)
+    with pytest.raises(ValueError):
+        load_scan(text)
+    args = _cli_args(tmp_path, _scan(), [])
+    Path(args[0]).write_text(text, encoding="utf-8")
+    assert main(args) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "El JSON del escaneo no es válido.\n"
+    assert captured.out == ""
+
+
+def test_sealed_split_is_private(tmp_path, capsys):
+    suppression = Suppression(rule_id="lacre_regla", context="lacre_contexto", detector="pattern")
+    scan = _scan(
+        _table(_column("visible")),
+        _table(
+            _column("lacre_fp", Status.PERSONAL, suppressed=[suppression]),
+            _column("lacre_sin_etiqueta"), schema="lacre_esquema", name="lacre_tabla",
+        ),
+        _table(_column("lacre_vecina"), schema="lacre_esquema", name="lacre_anexo"),
+        _table(_column("lacre_otra"), name="lacre_compartida"),
+    )
+    labels = [
+        _label("visible", personal=False), _label("reservada", split="holdout", personal=False),
+        _label(
+            "lacre_fp", split="sealed", personal=False, schema="lacre_esquema", table="lacre_tabla",
+        ),
+        _label("lacre_fn", split="sealed", personal=True, table="lacre_compartida"),
+    ]
+    metrics = evaluate(scan, labels)
+    assert list(metrics.splits) == ["dev", "holdout", "sealed"]
+    sealed = metrics.splits["sealed"]
+    assert (sealed.labeled, sealed.fp, sealed.fn, sealed.tp, sealed.tn) == (2, 1, 1, 0, 0)
+    assert sealed.false_positives is sealed.false_negatives is None
+    assert sealed.suppressions == {"total": 1}
+    assert metrics.unlabeled == []
+    args = _cli_args(tmp_path, scan, labels)
+    assert load_labels(Path(args[1])) == labels
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    saved = next((tmp_path / "results").glob("metrics-*.json")).read_text(encoding="utf-8")
+    for output in (captured.out, captured.err, saved):
+        assert "lacre_" not in output
+    assert "Partición sealed" in captured.out
+    assert "3 columnas sin etiqueta" in captured.err

@@ -13,7 +13,7 @@ from rastro.detection.thresholds import CONFIDENCE_THRESHOLD
 from rastro.models import Column, Detector, Scan, Status
 
 _LABEL_FIELDS = ["schema", "table", "column", "split", "personal", "sensitive", "category", "note"]
-_SPLITS = ("dev", "holdout")
+_SPLITS = ("dev", "holdout", "sealed")
 _LAYER_BY_DETECTORS = {
     frozenset({Detector.NAME}): "name_only",
     frozenset({Detector.PATTERN}): "pattern_only",
@@ -59,6 +59,31 @@ class Metrics:
     unlabeled: list[str]
 
 
+def load_scan(text: str) -> Scan:
+    document = json.loads(text)
+    if not isinstance(document, dict) or document.get("schema_version") != "1":
+        return Scan.model_validate(document)
+
+    document["schema_version"] = "2"
+    scan = Scan.model_validate(document)
+    # model_fields_set distingue un null explícito de un campo ausente en v1.
+    if (
+        "llm" in scan.settings.model_fields_set
+        or "llm" in scan.summary.model_fields_set
+        or "llm" in scan.settings.layers
+    ):
+        raise ValueError("El escaneo de versión 1 contiene datos de IA.")
+    for table in scan.tables:
+        for column in table.columns:
+            if (
+                "llm_review" in column.model_fields_set
+                or any(item.detector == Detector.LLM for item in column.findings)
+                or any(item.detector == Detector.LLM for item in column.suppressed)
+            ):
+                raise ValueError("El escaneo de versión 1 contiene datos de IA.")
+    return scan
+
+
 def _parse_boolean(value: str) -> bool:
     if value not in ("true", "false"):
         raise ValueError("La etiqueta contiene un valor booleano no válido.")
@@ -101,7 +126,7 @@ def _evaluate_split(
 ) -> SplitMetrics:
     tp = fp = fn = tn = 0
     ambiguous = ambiguous_personal = sensitive_labeled = sensitive_detected = 0
-    private = split == "holdout"
+    private = split != "dev"
     by_layer = dict.fromkeys(_LAYER_BY_DETECTORS.values(), 0)
     suppressions = {"total": 0} if private else {}
     false_positives: list[str] | None = None if private else []
@@ -187,10 +212,10 @@ def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, int]:
     labeled_keys = {(label.schema, label.table, label.column) for label in labels}
     unlabeled_keys = columns.keys() - labeled_keys
     dev_tables = {(label.schema, label.table) for label in labels_by_split["dev"]}
-    holdout_tables = {(label.schema, label.table) for label in labels_by_split["holdout"]}
-    private_tables = holdout_tables - dev_tables
+    private_tables = {(label.schema, label.table) for label in labels if label.split != "dev"}
+    private_tables -= dev_tables
     private_schemas = (
-        {schema for schema, _ in holdout_tables} - {schema for schema, _ in dev_tables}
+        {schema for schema, _ in private_tables} - {schema for schema, _ in dev_tables}
     )
     unlabeled = sorted(
         ".".join((schema, table, column))
@@ -201,6 +226,7 @@ def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, int]:
     splits = {
         split: _evaluate_split(split, split_labels, columns)
         for split, split_labels in labels_by_split.items()
+        if split != "sealed" or split_labels
     }
     return Metrics(splits, unlabeled), len(unlabeled_keys)
 
@@ -284,7 +310,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        scan = Scan.from_json(args.scan_json.read_text(encoding="utf-8"))
+        scan = load_scan(args.scan_json.read_text(encoding="utf-8"))
     except OSError:
         print("No se pudo leer el archivo de escaneo.", file=sys.stderr)
         return 1
