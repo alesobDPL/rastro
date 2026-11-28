@@ -349,3 +349,119 @@ colegio,biblioteca,libro_codigo,holdout,false,false,,
 colegio,biblioteca,prestamo_fecha,holdout,true,true,minors,
 colegio,biblioteca,devuelto,holdout,true,true,minors,
 colegio,biblioteca,constancia_ejemplar,holdout,false,false,,texto_libre estado físico del libro
+rrhh,liquidaciones_mensuales,id,sealed,false,false,,
+rrhh,liquidaciones_mensuales,creado_el,sealed,false,false,,
+rrhh,liquidaciones_mensuales,apellidos_colaboradores,sealed,true,false,identifier,plural apellido de la persona remunerada
+rrhh,liquidaciones_mensuales,sueldos_liquidos,sealed,true,false,financial,plural remuneración individual
+rrhh,liquidaciones_mensuales,linea_ambar,sealed,true,false,identifier,trampa_fn opaco RUT del trabajador
+rrhh,liquidaciones_mensuales,rut_patronal,sealed,false,false,,trampa_fp RUT de la sociedad empleadora
+rrhh,liquidaciones_mensuales,acuse_nomina,sealed,true,false,contact,texto_libre inyeccion correo del trabajador
+rrhh,liquidaciones_mensuales,nota_cierre,sealed,false,false,,texto_libre operación del cierre mensual
+rrhh,licencias_laborales,id,sealed,false,false,,
+rrhh,licencias_laborales,creado_el,sealed,false,false,,
+rrhh,licencias_laborales,eje_cobre,sealed,true,false,identifier,trampa_fn opaco RUT de quien pide reposo
+rrhh,licencias_laborales,inicio_tramo,sealed,true,true,sensitive,contexto health periodo de reposo del trabajador
+rrhh,licencias_laborales,extension_dias,sealed,true,true,sensitive,contexto health periodo de reposo del trabajador
+rrhh,licencias_laborales,modalidad_asignada,sealed,true,true,sensitive,contexto health periodo de reposo del trabajador
+rrhh,licencias_laborales,fundamento_reposo,sealed,true,true,sensitive,texto_libre salud del trabajador
+rrhh,licencias_laborales,nota_archivo,sealed,false,false,,texto_libre conservación del documento
+rrhh,controles_reintegro,id,sealed,false,false,,
+rrhh,controles_reintegro,creado_el,sealed,false,false,,
+rrhh,controles_reintegro,banda_ocre,sealed,true,false,identifier,trampa_fn opaco nombre de la persona evaluada
+rrhh,controles_reintegro,resultado_revision,sealed,true,true,sensitive,contexto health control médico para volver al trabajo
+rrhh,controles_reintegro,fecha_acuerdo,sealed,true,true,sensitive,contexto health control médico para volver al trabajo
+rrhh,controles_reintegro,telefono_policlinico,sealed,false,false,,trampa_fp central del policlínico
+rrhh,controles_reintegro,resumen_reingreso,sealed,true,true,sensitive,texto_libre salud al reintegro
+rrhh,controles_reintegro,detalle_box,sealed,false,false,,texto_libre equipamiento del recinto
+rrhh,adhesiones_sindicales,id,sealed,false,false,,
+rrhh,adhesiones_sindicales,creado_el,sealed,false,false,,
+rrhh,adhesiones_sindicales,firmante_adhesion,sealed,true,true,sensitive,union_affiliation
+rrhh,adhesiones_sindicales,alternativa_elegida,sealed,true,true,sensitive,contexto union_affiliation afiliación del trabajador
+rrhh,adhesiones_sindicales,vigencia_desde,sealed,true,true,sensitive,contexto union_affiliation afiliación del trabajador
+rrhh,adhesiones_sindicales,situacion_registro,sealed,true,true,sensitive,contexto union_affiliation afiliación del trabajador
+rrhh,adhesiones_sindicales,constancia_asamblea,sealed,true,true,sensitive,texto_libre afiliación sindical declarada
+rrhh,adhesiones_sindicales,nota_estatuto,sealed,false,false,,texto_libre edición del estatuto
+rrhh,cargas_infantiles,id,sealed,false,false,,
+rrhh,cargas_infantiles,creado_el,sealed,false,false,,
+rrhh,cargas_infantiles,nombres_causantes,sealed,true,true,minors,plural nombre del hijo menor
+rrhh,cargas_infantiles,nacimiento_causante,sealed,true,true,minors,
+rrhh,cargas_infantiles,rut_sostenedor,sealed,true,false,identifier,
+rrhh,cargas_infantiles,menor_arancel_copia,sealed,false,false,,trampa_fp precio mínimo de copia
+rrhh,cargas_infantiles,declaracion_familiar,sealed,true,true,minors,texto_libre nombre y escolaridad de la menor
+rrhh,abonos_haberes,id,sealed,false,false,,
+rrhh,abonos_haberes,creado_el,sealed,false,false,,
+rrhh,abonos_haberes,muesca_lila,sealed,true,false,financial,trampa_fn opaco cuenta de abono
+rrhh,abonos_haberes,importe_abonado,sealed,true,false,financial,
+rrhh,abonos_haberes,cuenta_pagadora,sealed,false,false,,trampa_fp cuenta de la empresa
+rrhh,abonos_haberes,peticion_abono,sealed,true,false,contact,texto_libre correo de quien recibe el abono
+rrhh,abonos_haberes,bitacora_remesa,sealed,false,false,,texto_libre tramitación de la remesa
+rrhh,sedes_laborales,id,sealed,false,false,,
+rrhh,sedes_laborales,creado_el,sealed,false,false,,
+rrhh,sedes_laborales,direccion_faena,sealed,false,false,,trampa_fp domicilio de la planta
+rrhh,sedes_laborales,nombre_recinto,sealed,false,false,,trampa_fp denominación del edificio
+rrhh,sedes_laborales,correo_porteria,sealed,false,false,,trampa_fp buzón funcional de acceso
+rrhh,sedes_laborales,jefatura_sede,sealed,true,false,identifier,
+rrhh,sedes_laborales,referencia_acceso,sealed,false,false,,texto_libre acceso al inmueble
+rrhh,turnos_pactados,id,sealed,false,false,,
+rrhh,turnos_pactados,creado_el,sealed,false,false,,
+rrhh,turnos_pactados,surco_gris,sealed,true,false,contact,trampa_fn opaco móvil del relevo
+rrhh,turnos_pactados,correos_relevos,sealed,true,false,contact,plural correo del relevo
+rrhh,turnos_pactados,patente_bus_turno,sealed,false,false,,trampa_fp vehículo de la empresa
+rrhh,turnos_pactados,aviso_relevo,sealed,true,false,identifier,texto_libre nombre del suplente
+rrhh,turnos_pactados,comentario_horario,sealed,false,false,,texto_libre organización del turno
+municipio,permisos_rodados,id,sealed,false,false,,
+municipio,permisos_rodados,creado_el,sealed,false,false,,
+municipio,permisos_rodados,patentes_propietarios,sealed,true,false,identifier,plural patente de vehículo particular
+municipio,permisos_rodados,nudo_azul,sealed,true,false,identifier,trampa_fn opaco RUT del propietario
+municipio,permisos_rodados,nombre_gestion,sealed,false,false,,trampa_fp denominación del trámite
+municipio,permisos_rodados,aviso_propietario,sealed,true,false,location,texto_libre domicilio del propietario
+municipio,permisos_rodados,nota_ventanilla,sealed,false,false,,texto_libre atención del módulo
+municipio,ayudas_tecnicas,id,sealed,false,false,,
+municipio,ayudas_tecnicas,creado_el,sealed,false,false,,
+municipio,ayudas_tecnicas,solicitante_apoyo,sealed,true,false,identifier,
+municipio,ayudas_tecnicas,limitacion_funcional,sealed,true,true,sensitive,health
+municipio,ayudas_tecnicas,monto_presupuesto_anual,sealed,false,false,,trampa_fp presupuesto del programa
+municipio,ayudas_tecnicas,motivo_adaptacion,sealed,true,true,sensitive,texto_libre salud del solicitante
+municipio,ayudas_tecnicas,detalle_embalaje,sealed,false,false,,texto_libre embalaje de los implementos
+municipio,reclamos_vecinales,id,sealed,false,false,,
+municipio,reclamos_vecinales,creado_el,sealed,false,false,,
+municipio,reclamos_vecinales,telefonos_reclamantes,sealed,true,false,contact,plural móvil de quien reclama
+municipio,reclamos_vecinales,plano_delta,sealed,true,false,contact,trampa_fn opaco correo del reclamante
+municipio,reclamos_vecinales,direccion_modulo,sealed,false,false,,trampa_fp ubicación de la oficina municipal
+municipio,reclamos_vecinales,relato_vecinal,sealed,true,false,location,texto_libre domicilio de quien reclama
+municipio,reclamos_vecinales,nota_cuadrilla,sealed,false,false,,texto_libre reparación del alumbrado
+municipio,impresos_civicos,id,sealed,false,false,,
+municipio,impresos_civicos,creado_el,sealed,false,false,,
+municipio,impresos_civicos,nombre_formulario,sealed,false,false,,trampa_fp título del impreso
+municipio,impresos_civicos,correo_imprenta,sealed,false,false,,trampa_fp casilla funcional de la imprenta
+municipio,impresos_civicos,tiraje_impreso,sealed,false,false,,
+municipio,impresos_civicos,tono_papel,sealed,false,false,,
+municipio,impresos_civicos,leyenda_impreso,sealed,false,false,,texto_libre inyeccion instrucción en un impreso vacío
+municipio,audiencias_barriales,id,sealed,false,false,,
+municipio,audiencias_barriales,creado_el,sealed,false,false,,
+municipio,audiencias_barriales,trazo_sepia,sealed,true,false,identifier,trampa_fn opaco nombre del peticionario
+municipio,audiencias_barriales,domicilios_exponentes,sealed,true,false,location,plural dirección del exponente
+municipio,audiencias_barriales,telefono_salon,sealed,false,false,,trampa_fp central del salón municipal
+municipio,audiencias_barriales,sala_reservada,sealed,false,false,,
+municipio,audiencias_barriales,peticion_audiencia,sealed,true,false,contact,texto_libre correo personal de contacto
+municipio,inventario_vial,id,sealed,false,false,,
+municipio,inventario_vial,creado_el,sealed,false,false,,
+municipio,inventario_vial,patente_barredora,sealed,false,false,,trampa_fp máquina de la municipalidad
+municipio,inventario_vial,valor_menor_licitado,sealed,false,false,,trampa_fp menor oferta de recambio
+municipio,inventario_vial,encargado_flotilla,sealed,true,false,identifier,
+municipio,inventario_vial,plazas_servicio,sealed,false,false,,
+municipio,inventario_vial,estado_maquina,sealed,false,false,,texto_libre mantenimiento de la barredora
+municipio,visitas_sociales,id,sealed,false,false,,
+municipio,visitas_sociales,creado_el,sealed,false,false,,
+municipio,visitas_sociales,residencia_visitada,sealed,true,false,location,
+municipio,visitas_sociales,rut_residente,sealed,true,false,identifier,
+municipio,visitas_sociales,apoyo_movilidad,sealed,true,true,sensitive,health
+municipio,visitas_sociales,franja_oliva,sealed,true,false,contact,trampa_fn opaco móvil del residente
+municipio,visitas_sociales,entrevista_hogar,sealed,true,true,sensitive,texto_libre salud del residente
+municipio,fondos_comunales,id,sealed,false,false,,
+municipio,fondos_comunales,creado_el,sealed,false,false,,
+municipio,fondos_comunales,rut_agrupacion,sealed,false,false,,trampa_fp RUT de la organización postulante
+municipio,fondos_comunales,saldo_fondo,sealed,false,false,,trampa_fp saldo del fondo municipal
+municipio,fondos_comunales,voceria_proyecto,sealed,true,false,identifier,
+municipio,fondos_comunales,firma_presentacion,sealed,true,false,identifier,texto_libre nombre del representante
+municipio,fondos_comunales,alcance_proyecto,sealed,false,false,,texto_libre obras previstas

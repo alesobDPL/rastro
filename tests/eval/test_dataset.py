@@ -15,6 +15,8 @@ def test_schemas_and_splits():
         "veterinaria": "dev",
         "ecommerce": "dev",
         "colegio": "holdout",
+        "rrhh": "sealed",
+        "municipio": "sealed",
     }
     dev_tables = schemas["veterinaria"].tables + schemas["ecommerce"].tables
     assert 35 <= len(dev_tables) <= 45
