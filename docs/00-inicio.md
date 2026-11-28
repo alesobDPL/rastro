@@ -5,11 +5,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 ## Estado actual · actualizado 2026-11-27
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9, T1) integrado; lote 1 (E10, E11, E12) lanzado y pausado por cuota de Codex.
-- **Lote en curso:** lote 1 de F2 (E10, E11, E12), pausado por cuota sin commits. E1–E9 integrados; 295 pruebas, ruff OK en `feat/capa-ia`.
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9, T1) integrado; lote 1: E11 y E12 entregados y auditados, E10 pausado por cuota con trabajo parcial.
+- **Lote en curso:** lote 1 de F2. E11 (334 pruebas) y E12 (303 pruebas) verificados en su worktree, a la espera de aceptación; E10 pausado por cuota.
 - **Último avance:** E9 (contrato v2, `LLMClient`/`FakeClient`, lectura v1/v2 en `evaluate.py`) aceptado por el propietario e integrado en `feat/capa-ia` (2026-11-27).
-- **Bloqueos:** cuota de Codex agotada (vuelve a las 8:46 PM del 2026-11-27, según el aviso). No se rotan cuentas sin tu orden.
-- **Siguiente paso:** relanzar E10, E11 y E12 con `enviar-encargo.ps1` cuando haya cuota (retoman desde su rama). Luego recoger, auditar y pedir la aceptación al propietario.
+- **Bloqueos:** cuota de Codex agotada para E10 (vuelve a las 2:03 AM del 2026-11-28). No se rotan cuentas sin orden del propietario.
+- **Siguiente paso:** propietario: aceptar o devolver E11 y E12. Sonnet: relanzar E10 con `enviar-encargo.ps1` cuando haya cuota (retoma desde su rama).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -24,8 +24,8 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E8 endurecer CLI (N1–N3) | Mant. 1 | integrado | merge a `main` con el sí del propietario |
 | E9 contrato v2 y LLMClient (F2 T1) | 0 · F2 | integrado | — |
 | E10 evaluación por capa (F2 T2) | 1 · F2 | pausado por cuota | relanzar |
-| E11 plurales N4 (F2 T3) | 1 · F2 | pausado por cuota | relanzar |
-| E12 enmascarador N7+N8 (F2 T4) | 1 · F2 | pausado por cuota | relanzar |
+| E11 plurales N4 (F2 T3) | 1 · F2 | entregado, auditado | aceptación del propietario |
+| E12 enmascarador N7+N8 (F2 T4) | 1 · F2 | entregado, auditado | aceptación del propietario |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
