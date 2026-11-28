@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
 - **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9) y lote 1 (E10, E11, E12) integrados.
-- **Lote en curso:** lote 1 de F2 integrado; falta H1 (línea base «solo reglas») antes del lote 2. E1–E12 integrados; ruff OK en `feat/capa-ia`.
-- **Último avance:** E10 (evaluación por capa) aceptado por el propietario e integrado en `feat/capa-ia` (2026-11-28).
+- **Lote en curso:** lote 1 de F2 integrado y H1 medida (dev F1 0.866, holdout F1 0.716, iguales a M2). Siguiente: lote 2.
+- **Último avance:** E10 integrado y H1 (línea base «solo reglas») medida el 2026-11-28; nota N5 en ADR-001.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** Sonnet: H1, línea base «solo reglas» (escaneo + evaluación en dev y colegio; solo agregados). Luego lote 2 (T5, T6, T7).
+- **Siguiente paso:** subagente Opus: redactar los encargos del lote 2 (T5, T6, T7); antes, agregar la tabla «Comandos» del plan a `AGENTS.md` (necesaria para T6/T8).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
