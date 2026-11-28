@@ -1,6 +1,8 @@
 import pytest
 
 from rastro.detection.detect import detect_column
+from rastro.detection.name_rules import has_free_text_token
+from rastro.detection.normalize import normalize_name
 from rastro.models import Category, Detector, SensitiveSubcategory, Sensitivity
 
 
@@ -89,3 +91,37 @@ def test_unrelated_name_has_no_findings() -> None:
     result = detect_column(table="personas", column="cantidad", samples=[])
     assert result.detections == []
     assert result.suppressed == []
+
+
+@pytest.mark.parametrize(
+    ("singular", "plural", "rule_id", "category", "evidence"),
+    [
+        ("faro_edad", "faro_edades", "name.age", Category.IDENTIFIER, "edad"),
+        ("faro_passport", "faro_passports", "name.national_id", Category.IDENTIFIER, "passport"),
+        ("faro_email_address", "faro_emails_addresses", "name.contact", Category.CONTACT,
+         "email address"),
+    ],
+)
+def test_plural_matches_singular_name_rule(
+    singular: str, plural: str, rule_id: str, category: Category, evidence: str,
+) -> None:
+    for column in (singular, plural):
+        (finding,) = detect_column(table="faro", column=column, samples=[]).detections
+        assert (finding.rule_id, finding.category, finding.raw_evidence) == (
+            rule_id, category, evidence,
+        )
+
+
+@pytest.mark.parametrize(("table", "column"), [("faro_pets", "edad"), ("faro", "edad_pets")])
+def test_plural_unless_suppresses_name_rule(table: str, column: str) -> None:
+    result = detect_column(table=table, column=column, samples=[])
+    assert result.detections == []
+    (record,) = result.suppressed
+    assert (record.rule_id, record.context) == ("name.age", "unless:pet")
+
+
+def test_singular_matches_plural_only_free_text_token() -> None:
+    for name in ("faro_observación", "faro_observaciones"):
+        tokens = normalize_name(name)
+        assert tokens == ["faro", "observaciones"]
+        assert has_free_text_token(tokens)
