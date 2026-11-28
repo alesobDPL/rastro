@@ -5,7 +5,7 @@ from importlib.resources import files
 
 import yaml
 
-from rastro.detection.normalize import normalize_name
+from rastro.detection.normalize import normalize_name, singular_candidates, tokenize
 from rastro.models import Category, SensitiveSubcategory, Sensitivity
 
 
@@ -21,6 +21,27 @@ class _NameRule:
 def _load_yaml(filename: str) -> dict:
     path = files("rastro.detection").joinpath("rules", filename)
     return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+@cache
+def canonical_forms() -> dict[str, str]:
+    phrases = [phrase for values in _load_yaml("context.yml").values() for phrase in values]
+    names = _load_yaml("names.yml")
+    for section in ("rules", "table_rules"):
+        for entry in names[section]:
+            phrases.extend(entry["tokens"])
+            phrases.extend(entry.get("unless", ()))
+
+    vocabulary = {token for phrase in phrases for token in tokenize(phrase)}
+    candidates = {token: singular_candidates(token)[1:] for token in sorted(vocabulary)}
+    forms = {
+        token: next((form for form in variants if form in vocabulary), token)
+        for token, variants in candidates.items()
+    }
+    for token, variants in candidates.items():
+        for form in variants:
+            forms.setdefault(form, forms[token])
+    return forms
 
 
 def _normalized_tokens(values: Sequence[str]) -> frozenset[str]:
