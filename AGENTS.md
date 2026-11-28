@@ -40,12 +40,15 @@ Fijados por el plan de F1 (Aprobado 2026-11-27). Las pruebas de integración nec
 
 | Acción | Comando |
 | --- | --- |
-| Instalar | `pip install -e ".[dev]"` |
+| Instalar (encargos y CI) | `pip install -e ".[dev]"` |
+| Instalar con la capa IA (solo H2 y M3, Claude) | `pip install -e ".[dev,llm]"` |
 | Desarrollo | `docker compose up -d db` |
 | Pruebas (todas) | `pytest` |
 | Pruebas (un archivo) | `pytest tests/ruta/test_x.py` |
 | Pruebas visuales (capturas) | no aplica (CLI sin interfaz gráfica) |
 | Lint | `ruff check .` |
+| Regenerar el JSON Schema | `python -m rastro.models` |
+| Auditar el payload sin red ni clave | `rastro scan URL --llm-dry-run payload.jsonl -o scan.json` |
 | Tipos | no aplica |
 
 <!-- integrar-lote.ps1 ejecuta el comando de "Pruebas (todas)", escrito entre comillas invertidas, si no recibe -Prueba. -->
