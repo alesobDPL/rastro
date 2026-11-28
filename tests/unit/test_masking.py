@@ -1,3 +1,5 @@
+from string import ascii_letters, digits
+
 import pytest
 
 from rastro.masking import mask
@@ -20,6 +22,13 @@ from rastro.models import ValueKind
         ("Ñuñoa Peñalolén", ValueKind.GENERIC, "Ñ**** P********"),
         ("12.345.678-5", ValueKind.EMAIL, "##.###.###-#"),
         ("4111 1111 1111 1111", ValueKind.PLATE, "#### #### #### ####"),
+        ("a@b.c", ValueKind.EMAIL, "*@*.c"),
+        ("sol.luz@bruma.x", ValueKind.EMAIL, "s******@b****.x"),
+        ("u@bruma.net", ValueKind.EMAIL, "*@b****.net"),
+        ("brisa@7.net", ValueKind.EMAIL, "b****@*.net"),
+        ("Q", ValueKind.GENERIC, "*"),
+        ("7", ValueKind.GENERIC, "#"),
+        ("ñ", ValueKind.EMAIL, "*"),
     ],
 )
 def test_mask(value: str, kind: ValueKind, expected: str) -> None:
@@ -28,3 +37,8 @@ def test_mask(value: str, kind: ValueKind, expected: str) -> None:
 
 def test_mask_preserves_length_of_long_generic_value() -> None:
     assert len(mask("a" * 1000, ValueKind.GENERIC)) == 1000
+
+
+def test_mask_changes_single_alphanumeric_characters() -> None:
+    for char in ascii_letters + digits + "áéñÑ":
+        assert mask(char, ValueKind.GENERIC) != char

@@ -116,7 +116,7 @@ def _without_dataset_metadata(scan: Scan, dataset: Dataset, stderr: str) -> tupl
     return scan, stderr
 
 
-def test_privacy_no_raw_values(scan_output, dataset):
+def test_privacy_no_raw_values(scan_output, dataset, record_property):
     result, destination, _ = scan_output
     assert result.exit_code == 0
     text = destination.read_text(encoding="utf-8")
@@ -129,22 +129,38 @@ def test_privacy_no_raw_values(scan_output, dataset):
             excluded.update(column.name for column in table.columns)
 
     payload, stderr = _without_dataset_metadata(scan, dataset, result.stderr)
-    evidence = []
+    masked_samples = []
+    finding_evidence = []
     for table in payload.tables:
         for column in table.columns:
-            evidence.extend(column.masked_samples)
-            evidence.extend(finding.evidence for finding in column.findings)
+            masked_samples.extend(column.masked_samples)
+            finding_evidence.extend(finding.evidence for finding in column.findings)
 
+    evidence = masked_samples + finding_evidence
     values = set(dataset.iter_values()) | set(_jsonb_leaves(dataset))
     output = (payload.to_json(), result.stdout, stderr)
     leaks = 0
+    unchanged_values = 0
+    unchanged_leaks = 0
     for value in values:
-        if len(value) < 4 or value in excluded or mask(value, ValueKind.GENERIC) == value:
+        if len(value) < 4 or value in excluded:
             continue
-        haystacks = evidence if value.isdigit() and len(value) < 6 else output
-        leaks += any(value in haystack for haystack in haystacks)
+        unchanged = mask(value, ValueKind.GENERIC) == value
+        if unchanged:
+            unchanged_values += 1
+            haystacks = masked_samples
+        else:
+            haystacks = evidence if value.isdigit() and len(value) < 6 else output
+        if any(value in haystack for haystack in haystacks):
+            leaks += 1
+            unchanged_leaks += unchanged
+    record_property("unchanged_generic_values", unchanged_values)
     if leaks:
-        pytest.fail(f"Se encontraron {leaks} valores sin enmascarar", pytrace=False)
+        pytest.fail(
+            f"Se encontraron {leaks} valores sin enmascarar "
+            f"({unchanged_leaks} sin cambios con el genérico).",
+            pytrace=False,
+        )
 
 
 def test_password_not_in_output(pg_url, scan_output):
