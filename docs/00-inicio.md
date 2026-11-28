@@ -5,11 +5,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 ## Estado actual · actualizado 2026-11-27
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9) y E11, E12 del lote 1 integrados; E10 (evaluación por capa) pausado por cuota.
-- **Lote en curso:** lote 1 de F2, solo falta E10. E1–E9, E11 y E12 integrados; 342 pruebas, ruff OK en `feat/capa-ia`.
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9) y E11, E12 del lote 1 integrados; E10 (evaluación por capa) entregado y auditado.
+- **Lote en curso:** lote 1 de F2, solo falta integrar E10 (verificado en su worktree: 309 pruebas, ruff OK).
 - **Último avance:** E11 (plurales N4) y E12 (enmascarador N7+N8) aceptados por el propietario e integrados en `feat/capa-ia` (2026-11-28).
-- **Bloqueos:** cuota de Codex agotada para E10 (vuelve a las 2:03 AM del 2026-11-28). No se rotan cuentas sin orden del propietario.
-- **Siguiente paso:** Sonnet: relanzar E10 con `enviar-encargo.ps1` cuando haya cuota (retoma desde su rama). Con E10 integrado: H1, línea base «solo reglas» de F2.
+- **Bloqueos:** ninguno.
+- **Siguiente paso:** propietario: aceptar o devolver E10. Luego Sonnet: integrarlo y correr H1 (línea base «solo reglas»).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -23,7 +23,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E7 ajuste de detección | 3 | integrado | — |
 | E8 endurecer CLI (N1–N3) | Mant. 1 | integrado | merge a `main` con el sí del propietario |
 | E9 contrato v2 y LLMClient (F2 T1) | 0 · F2 | integrado | — |
-| E10 evaluación por capa (F2 T2) | 1 · F2 | pausado por cuota | relanzar |
+| E10 evaluación por capa (F2 T2) | 1 · F2 | entregado, auditado | aceptación del propietario |
 | E11 plurales N4 (F2 T3) | 1 · F2 | integrado | — |
 | E12 enmascarador N7+N8 (F2 T4) | 1 · F2 | integrado | — |
 
