@@ -94,7 +94,8 @@ def test_structured_responses_call():
     fmt = call["text"]["format"]
     schema = fmt["schema"]
     assert call == {
-        "model": "gpt-6-luna", "instructions": "Clasifica los tonos.", "input": request.to_payload(),
+        "model": "gpt-6-luna", "instructions": "Clasifica los tonos.",
+        "input": request.to_payload(),
         "text": {"format": {"type": "json_schema", "name": "table_response", "strict": True,
                             "schema": schema}},
         "reasoning": {"effort": "low"}, "max_output_tokens": 800, "store": False, "timeout": 17,
@@ -146,6 +147,7 @@ def test_invalid_response_retried_and_both_attempts_billed():
     ([ProviderError(502, usage=sdk_usage()), ProviderError(500)], "provider", 1, 1),
     ([response(PRIVATE_VALUE), response('{"columns":42}')], "invalid_response", 2, 0),
     ([response(status="incomplete")], "incomplete", 1, 0),
+    ([response(status="failed")], "provider", 1, 0),
     ([ProviderError(401)], "auth", 0, 0),
     ([ProviderError(429, "insufficient_quota")], "quota", 0, 0),
     ([RuntimeError(f"{TEST_KEY} {PRIVATE_VALUE}")], "provider", 0, 0),
@@ -164,7 +166,8 @@ def test_error_mapping_usage_and_privacy(outcomes, kind, billed_attempts, waits_
     for rendered in (str(error), repr(error), repr(client)):
         assert TEST_KEY not in rendered
         assert PRIVATE_VALUE not in rendered
-    assert all(value != TEST_KEY for name, value in vars(client).items() if not name.startswith("_"))
+    public_values = [value for name, value in vars(client).items() if not name.startswith("_")]
+    assert TEST_KEY not in public_values
 
 
 def test_factory_needs_environment_key(monkeypatch):
@@ -226,6 +229,23 @@ def test_direct_constructor_builds_sdk_with_supplied_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     client = OpenAIClient("gpt-6-luna", "low", api_key=TEST_KEY)
     assert client.classify(table_request()).usage == expected_usage()
+
+
+def test_sdk_initialization_error_is_sanitized(monkeypatch):
+    from rastro.llm.openai_client import make_openai_client
+
+    module = ModuleType("openai")
+
+    def build_sdk(**kwargs):
+        raise RuntimeError(kwargs["api_key"])
+
+    module.OpenAI = build_sdk
+    monkeypatch.setitem(sys.modules, "openai", module)
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_KEY)
+    with pytest.raises(LLMCallError) as caught:
+        make_openai_client("gpt-6-luna", "low")
+    assert caught.value.kind == "provider"
+    assert TEST_KEY not in repr(caught.value)
 
 
 def test_imports_do_not_load_openai():
