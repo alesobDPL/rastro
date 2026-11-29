@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
 - **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9) y lote 1 (E10, E11, E12) integrados.
-- **Lote en curso:** lote 2 de F2. E13 (candidatas, enmascarado, payload, prompt), E14 (precios, presupuesto, cliente OpenAI) y E15 (conjunto sellado) lanzados a Codex (2026-11-29, tras una pausa por cuota).
-- **Último avance:** comandos de F2 en `AGENTS.md`; encargos E14 y E15 listos y lanzados (2026-11-28).
+- **Lote en curso:** lote 2 de F2. E13 y E14 aceptados e integrados en `feat/capa-ia` (2026-11-29); E15 (conjunto sellado) entregado, sin abrir hasta después de H2.
+- **Último avance:** E13 y E14 auditados sin hallazgos e integrados; suite del conjunto 411 pruebas OK, ruff limpio (2026-11-29).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** esperar a Codex (E13, E14, E15). Luego auditar un encargo a la vez. E15 no se abre hasta después de H2.
+- **Siguiente paso:** lote 3 de F2 (T8): redactar y lanzar su encargo. E15 no se abre hasta después de H2 (antes de integrarlo, resolver que su prueba recarga `rrhh`/`municipio` en la BD de desarrollo).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -26,9 +26,9 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E10 evaluación por capa (F2 T2) | 1 · F2 | integrado | — |
 | E11 plurales N4 (F2 T3) | 1 · F2 | integrado | — |
 | E12 enmascarador N7+N8 (F2 T4) | 1 · F2 | integrado | — |
-| E13 candidatas, enmascarado, payload, prompt (F2 T5) | 2 · F2 | en curso | esperar a Codex |
-| E14 precios, presupuesto, cliente OpenAI (F2 T6) | 2 · F2 | en curso | esperar a Codex |
-| E15 conjunto sellado (F2 T7) | 2 · F2 | en curso | esperar a Codex; no abrir hasta H2 |
+| E13 candidatas, enmascarado, payload, prompt (F2 T5) | 2 · F2 | integrado | — |
+| E14 precios, presupuesto, cliente OpenAI (F2 T6) | 2 · F2 | integrado | — |
+| E15 conjunto sellado (F2 T7) | 2 · F2 | entregado | no abrir hasta H2 |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
