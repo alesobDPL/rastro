@@ -1,4 +1,4 @@
-﻿# rastro
+# rastro
 
 Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales de una base de datos y un repositorio, los clasifica por sensibilidad y recomienda acciones, sin que los datos salgan del servidor.
 
@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1, E8 y F2 (capa IA) terminadas y en `main` (F2: merge `5416ea6` y push, 2026-11-30; 624 pruebas OK con la BD, ruff limpio). F3 (reportes) en implementación: spec y plan **Aprobados** (2026-11-30).
 - **Funcionalidad activa:** F3 Reportes HTML, Markdown y CSV con puntaje de riesgo y marcas en `rastro.yml`. Spec: [2026-11-30-reportes-design.md](superpowers/specs/2026-11-30-reportes-design.md). Plan: [2026-11-30-reportes.md](superpowers/plans/2026-11-30-reportes.md). Rama `feat/reportes`.
-- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 integrado completo: E22 (HTML) y E23 (riesgo en el escaneo) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 3 integrado: E24 (T7) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 4 (T8, rediseño del HTML): E25 entregado y auditado, por aceptar.
+- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 integrado completo: E22 (HTML) y E23 (riesgo en el escaneo) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 3 integrado: E24 (T7) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 4 (T8, rediseño del HTML): E25 integrado en feat/reportes, 786 pruebas OK con la BD y ruff limpio.
 - **Último avance:** lote 2 integrado (2026-11-30). Redactado y comprobado el encargo E24 (pruebas de integración, marcas, inyección, empaquetado y README), en estado `listo`. Los hallazgos menores quedan para una etapa de corrección, en `docs/privado/fases-y-pruebas/f3-correcciones-pendientes.md`.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** D1 **no aceptada** (2026-11-30): el propietario juzgó el HTML ilegible. El rediseño ([spec](superpowers/specs/2026-11-30-reportes-rediseno-html-design.md)) quedó **Aprobado** el 2026-11-30 y E25 (lote 4) está entregado (ronda 1) y auditado por Claude: **el propietario acepta o devuelve E25**. Luego: integrar, repetir D1 (registro en `docs/privado/fases-y-pruebas/2026-11-30-f3-d1-demo.md`), etapa de corrección (C1–C6; C7 y C8 las absorbe E25) y revisión final antes de decidir el merge a `main`. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** D1 **no aceptada** (2026-11-30): el propietario juzgó el HTML ilegible. El rediseño ([spec](superpowers/specs/2026-11-30-reportes-rediseno-html-design.md)) quedó **Aprobado** el 2026-11-30 y E25 (lote 4) **aceptado e integrado** (2026-11-30). Sigue: repetir D1 con el HTML nuevo (Claude: revisión visual y criterios; propietario: abre el HTML e imprime, y acepta), repetir D1 (registro en `docs/privado/fases-y-pruebas/2026-11-30-f3-d1-demo.md`), etapa de corrección (C1–C6; C7 y C8 las absorbe E25) y revisión final antes de decidir el merge a `main`. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -38,7 +38,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E22 reporte HTML (F3 T5) | 2 · F3 | integrado en feat/reportes (aceptado 2026-11-30) | — |
 | E23 riesgo en el escaneo (F3 T6) | 2 · F3 | integrado en feat/reportes (aceptado 2026-11-30, 2 rondas) | — |
 | E24 integración de reportes, marcas, empaquetado y README (F3 T7) | 3 · F3 | integrado en feat/reportes (aceptado 2026-11-30, 2 rondas; rueda verificada) | — |
-| E25 rediseño del reporte HTML (F3 T8) | 4 · F3 | entregado y auditado (ronda 1, `9ab630cc25`) | propietario: aceptar o devolver E25 |
+| E25 rediseño del reporte HTML (F3 T8) | 4 · F3 | integrado en feat/reportes (aceptado 2026-11-30, 1 ronda; 786 pruebas OK con la BD) | repetir D1 |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
@@ -60,3 +60,4 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Pendiente:** no hay decisión; no usarla como requisito.
 - **Propuesto:** alternativa presentada, sin aprobación.
 - **Aprobado:** acuerdo explícito del propietario, con fecha y contexto.
+
