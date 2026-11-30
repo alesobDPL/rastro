@@ -34,3 +34,6 @@ Esto **precisa §7.4 del spec**: la frase "el nombre de la columna o de la tabla
 - Riesgo de precisión en (b): como `sensitive` no se anula, un token de tabla ambiguo o una columna técnica no excluida produce un falso positivo que nada apaga. Se mitiga con tokens de evento clínico inequívocos, la exclusión de tablas con token de organización y de columnas técnicas, y pruebas de contraste.
 - Riesgo en (a): un token de rol demasiado amplio reactivaría el RUT o el correo de la propia organización; la lista de roles debe denotar personas.
 - La capa de nombre deja de depender solo del nombre de la columna; F3 (riesgo) y F2 (IA) deben tenerlo en cuenta.
+## Nota (2026-11-28): el mecanismo (b) queda superado por la capa IA
+
+La auditoría de E7 (N5) detectó que el mecanismo (b), las reglas de salud por tabla, está inerte: en la medición final de F1 (M2) siguen sin detectarse columnas de nombre neutro dentro de tablas clínicas del conjunto de desarrollo. La capa IA de F2 (spec «Capa IA») cubre ese caso con contexto de tabla y de columna, sin ampliar reglas por vocabulario. Por eso no se corrige el mecanismo (b): queda como está, sin efecto medible, y el trabajo de esos falsos negativos pasa a F2. El mecanismo (a) y el resto de la decisión no cambian. Esta nota no modifica el estado Aprobado de la decisión.

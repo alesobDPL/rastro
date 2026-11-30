@@ -57,18 +57,19 @@ def test_scan_builds_contract():
     scan = run_scan(connector, settings, progress.append)
 
     assert Scan.from_json(scan.to_json()) == scan
-    assert scan.schema_version == "1"
+    assert scan.schema_version == "2"
+    assert all(column.llm_review is None for table in scan.tables for column in table.columns)
     assert scan.rastro_version == __version__
     assert scan.started_at.tzinfo is UTC and scan.finished_at.tzinfo is UTC
     assert scan.started_at <= scan.finished_at
     assert scan.source == connector.source()
     assert scan.summary.model_dump() == {
         "tables": 2, "columns": 3, "personal": 2, "sensitive": 1, "ambiguous": 1,
-        "failed_tables": 0,
+        "failed_tables": 0, "llm": None,
     }
     assert scan.settings.model_dump() == {
         "sample_size": 7, "schemas": ["public"], "excluded_tables": ["public.tmp_*"],
-        "layers": ["name", "pattern"],
+        "layers": ["name", "pattern"], "llm": None,
     }
     assert connector.list_args == (["public"], ["public.tmp_*"])
     assert connector.sample_calls == [("contactos", 7)]
@@ -181,3 +182,25 @@ def test_suppressed_propagated():
     suppression = column.suppressed[0]
     assert suppression.detector == Detector.NAME
     assert suppression.rule_id and "empresa" in suppression.context
+
+
+def test_scan_reuses_samples_and_recounts_after_llm():
+    from rastro.llm.fake_client import FakeClient, FakeRule
+    from rastro.llm.layer import LLMOptions
+    from rastro.models import Category, LLMReason
+
+    sample = "Texto privado de la muestra"
+    connector = MemoryConnector(*[
+        (TableInfo(schema, "hojas", 1, [text_column("notas")]),
+         TableSample(1, {"notas": [sample]})) for schema in ("norte", "sur")
+    ])
+    client = FakeClient([FakeRule("notas", Category.MINORS, None, 0.8, LLMReason.TABLE_CONTEXT)])
+    messages = []
+    result = run_scan(connector, ScanRequest(llm=LLMOptions()), messages.append, llm_client=client)
+    assert connector.sample_calls == [("hojas", 50), ("hojas", 50)]
+    assert all(r.candidates[0].samples for r in client.requests)
+    assert result.settings.layers == ["name", "pattern", "llm"]
+    assert result.settings.llm.model == "gpt-6-luna"
+    assert result.summary.llm.upgraded_columns == result.summary.personal == 2
+    assert result.summary.sensitive == 2 and result.summary.ambiguous == 0
+    assert sample not in result.to_json() + "\n".join(messages)

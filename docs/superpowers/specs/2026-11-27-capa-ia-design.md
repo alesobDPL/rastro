@@ -93,6 +93,7 @@ Es una función pura, distinta del enmascarador de F1 (que sigue rigiendo el JSO
 
 1. Reemplaza las entidades por marcadores, con los validadores y expresiones de la capa 2 y en versión **permisiva**: cualquier texto con forma de RUT es `<RUT>`, aunque su DV sea inválido; correo → `<EMAIL>`; teléfono → `<TELEFONO>`; 13 a 19 dígitos seguidos (con o sin separadores) → `<TARJETA>`; patente → `<PATENTE>`; URL → `<URL>`.
 2. Nombres propios → `<NOMBRE>`. Se aplica a toda palabra con mayúscula inicial que no abre la oración, y a toda palabra presente en un diccionario de nombres y apellidos frecuentes en Chile, en cualquier posición y con o sin mayúscula. Ese diccionario se empaqueta en `src/rastro/` y **no puede derivarse de las listas de Faker**: el dataset sintético usa Faker, y un diccionario sacado de ahí haría pasar la prueba de privacidad sin probar nada. Quien construye documenta la fuente pública y su licencia.
+   **Enmienda (Aprobada 2026-11-30, encargo E17):** la palabra que abre la oración también pasa a `<NOMBRE>` cuando está pegada, en la misma línea, a otro nombre propio ya enmascarado (o a un sufijo societario: spa, sa, ltda, limitada, eirl, cia), con estas acotaciones: solo letras, mayúscula inicial, no es sigla de 2 o 3 letras, no termina en puntuación salvo coma, no es un encabezado genérico de una lista cerrada (vías, organizaciones, medios de pago, tratamientos) y solo admite entre medio las partículas `del`, `de la/las/los`, `van`, `von`, `van der/den`, `da`, `das`, `do`, `dos`, `di`, `du`, `le`, `mac`, `mc`. Las listas exactas están en el encargo E17. La regla solo enmascara más, nunca menos. Riesgo residual aceptado: un nombre infrecuente solo, o seguido de minúsculas, en una columna candidata puede seguir visible (propagación por columna, para después de H1b).
 3. Todo dígito restante → `#`.
 4. Toda palabra de 8 o más caracteres que mezcla letras y dígitos, o que contiene `@` → `<CODIGO>`.
 5. Las demás palabras se conservan, también en minúsculas ("paciente con diabetes tipo #").
@@ -321,7 +322,7 @@ eval/evaluate.py       # ablación, sealed, varias corridas
 | `evidence` como código cerrado; sensibilidad tomada de la tabla de F1 | Claude | **Propuesto** |
 | Topes: USD 0,15 por escaneo y USD 1,50 acumulado en F2; 300 columnas; 4.000 tokens de salida por llamada; esfuerzo `low` | Claude | **Propuesto** |
 | Estimación por caracteres sin tokenizador | Claude | **Propuesto** |
-| N7 y N8 en el lote 1 | Claude | **Propuesto** |
+| N7 y N8 en el lote 1 | Claude | **Aprobado** el 2026-11-27 (con el plan, tarea T4) |
 | Conjunto sellado: `rrhh` y `municipio`; 2B se integra tras congelar el prompt | Claude | **Propuesto** |
 | Sin `gpt-6.1-terra` ni `sol`: un modelo barato junto con luna | Propietario | **Aprobado** el 2026-11-27 |
 | Modelo por defecto `gpt-6-luna`; M3 compara `none` con `low`, más `gpt-5-nano` si M3 se hace antes del 2026-12-11 | Claude | **Propuesto** (no hay un modelo más pequeño vigente, §7.7) |

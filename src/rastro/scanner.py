@@ -7,6 +7,8 @@ from rastro import __version__
 from rastro.connectors.types import ColumnInfo, Connector, TableReadError, TableSample
 from rastro.detection.classify import classify_column
 from rastro.detection.detect import Detection, detect_column
+from rastro.llm.client import LLMClient
+from rastro.llm.layer import LLMOptions, run_llm_layer
 from rastro.masking import mask
 from rastro.models import (
     Column,
@@ -27,6 +29,7 @@ class ScanRequest:
     sample_size: int = 50
     schemas: list[str] = field(default_factory=list)
     exclude_tables: list[str] = field(default_factory=list)
+    llm: LLMOptions | None = None
 
 
 def _to_finding(detection: Detection) -> Finding:
@@ -77,12 +80,14 @@ def _scan_column(table_name: str, info: ColumnInfo, sample: TableSample) -> Colu
 
 
 def run_scan(
-    connector: Connector, request: ScanRequest, progress: Callable[[str], None] | None = None
+    connector: Connector, request: ScanRequest, progress: Callable[[str], None] | None = None,
+    llm_client: LLMClient | None = None,
 ) -> Scan:
     started_at = datetime.now(UTC)
     source = connector.source()
     table_infos = connector.list_tables(schemas=request.schemas, exclude=request.exclude_tables)
     tables: list[Table] = []
+    samples = {}
     for index, info in enumerate(table_infos, start=1):
         if progress is not None:
             progress(f"Escaneando {info.schema}.{info.name} ({index}/{len(table_infos)})")
@@ -93,6 +98,8 @@ def run_scan(
                 sample = connector.sample(info, request.sample_size)
             except TableReadError as exc:
                 error = str(exc)
+        if request.llm is not None:
+            samples[info.schema, info.name] = sample.values
         tables.append(Table(
             schema_name=info.schema,
             name=info.name,
@@ -102,6 +109,14 @@ def run_scan(
             columns=[_scan_column(info.name, column, sample) for column in info.columns],
         ))
 
+    layers = ["name", "pattern"]
+    llm_settings = llm_summary = None
+    if request.llm is not None:
+        tables, llm_settings, llm_summary = run_llm_layer(
+            tables, samples, primary_keys={}, options=request.llm,
+            client=llm_client, progress=progress,
+        )
+        layers.append("llm")
     columns = [column for table in tables for column in table.columns]
     return Scan(
         rastro_version=__version__,
@@ -112,7 +127,8 @@ def run_scan(
             sample_size=request.sample_size,
             schemas=request.schemas,
             excluded_tables=request.exclude_tables,
-            layers=["name", "pattern"],
+            layers=layers,
+            llm=llm_settings,
         ),
         summary=Summary(
             tables=len(tables),
@@ -121,6 +137,7 @@ def run_scan(
             sensitive=sum(column.sensitive for column in columns),
             ambiguous=sum(column.status == Status.AMBIGUOUS for column in columns),
             failed_tables=sum(table.error is not None for table in tables),
+            llm=llm_summary,
         ),
         tables=tables,
     )

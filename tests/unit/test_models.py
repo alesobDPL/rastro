@@ -1,10 +1,11 @@
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from rastro import models
 from rastro.models import (
     Category,
     Column,
@@ -77,13 +78,68 @@ def test_table_serializes_schema_alias(scan: Scan) -> None:
     assert "schema_name" not in table
 
 
-def test_schema_version_is_1(scan: Scan) -> None:
+def test_schema_version_is_2(scan: Scan) -> None:
     payload = json.loads(scan.to_json())
-    assert payload["schema_version"] == "1"
+    assert payload["schema_version"] == "2"
 
-    payload["schema_version"] = "2"
-    with pytest.raises(ValidationError, match="schema_version"):
-        Scan.from_json(json.dumps(payload))
+    for version in ("1", "3"):
+        payload["schema_version"] = version
+        with pytest.raises(ValidationError, match="schema_version"):
+            Scan.from_json(json.dumps(payload))
+
+
+def test_llm_fields_default_null(scan: Scan) -> None:
+    payload = json.loads(scan.to_json())
+    assert payload["settings"]["llm"] is None
+    assert payload["summary"]["llm"] is None
+    assert all(c["llm_review"] is None for table in payload["tables"] for c in table["columns"])
+
+
+@pytest.fixture
+def llm_settings():
+    return {
+        "provider": "openai", "model": "modelo-ficticio", "effort": "low",
+        "max_usd": 1.5, "max_columns": 3, "prompt_version": "p1",
+        "prices_verified_at": date(2026, 11, 27), "dry_run": False,
+    }
+
+
+def test_llm_roundtrip(scan, llm_settings):
+    scan.settings.layers = ["name", "pattern", "llm"]
+    scan.settings.llm = models.LLMSettings(**llm_settings)
+    scan.summary.llm = models.LLMSummary(
+        candidate_columns=1, sent_columns=1, calls=1, failed_calls=0, invalid_items=0,
+        upgraded_columns=1, skipped_budget=0, skipped_limit=0, input_tokens=79,
+        cached_input_tokens=0, output_tokens=50, reasoning_tokens=0, cost_usd=0.05,
+        stopped_by_budget=False, duration_s=0.2,
+    )
+    column = scan.tables[0].columns[0]
+    column.llm_review = models.LLMReview(outcome="upgraded", reason="table_context")
+    column.findings.append(Finding(
+        category="contact", sensitivity="low", confidence=0.9, detector="llm",
+        rule_id="llm", evidence="table_context",
+    ))
+    text = scan.to_json()
+    assert json.loads(text)["settings"]["llm"]["prices_verified_at"] == "2026-11-27"
+    assert Scan.from_json(text) == scan
+
+
+def test_llm_settings_rejects_unknown_provider(llm_settings):
+    with pytest.raises(ValidationError, match="provider"):
+        models.LLMSettings(**{**llm_settings, "provider": "otro"})
+
+
+def test_llm_review_rejects_unknown_outcome():
+    with pytest.raises(ValidationError, match="outcome"):
+        models.LLMReview(outcome="desconocido", reason=None)
+
+
+def test_llm_review_requires_nullable_reason_and_forbids_extras():
+    assert models.LLMReview(outcome="error", reason=None).reason is None
+    with pytest.raises(ValidationError, match="reason"):
+        models.LLMReview(outcome="error")
+    with pytest.raises(ValidationError, match="unexpected"):
+        models.LLMReview(outcome="error", reason=None, unexpected=True)
 
 
 def test_extra_field_rejected(scan: Scan) -> None:
@@ -110,7 +166,21 @@ def test_password_not_a_field() -> None:
 
 
 def test_json_schema_file_up_to_date() -> None:
-    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v1.schema.json"
+    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v2.schema.json"
     assert json.loads(schema_path.read_text(encoding="utf-8")) == Scan.model_json_schema(
         by_alias=True
     )
+
+
+def test_v2_schema_structure():
+    schema = Scan.model_json_schema(by_alias=True)
+    assert schema["properties"]["schema_version"]["const"] == "2"
+    assert schema["$defs"]["Detector"]["enum"] == ["name", "pattern", "llm"]
+    assert {"LLMSettings", "LLMSummary", "LLMReview"} <= schema["$defs"].keys()
+
+
+def test_v1_schema_file_frozen():
+    path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v1.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    assert schema["properties"]["schema_version"]["const"] == "1"
+    assert schema["$defs"]["Detector"]["enum"] == ["name", "pattern"]

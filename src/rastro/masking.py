@@ -4,7 +4,7 @@ from rastro.models import ValueKind
 
 _RUT = re.compile(r"(?:[0-9]{1,2}(?:\.[0-9]{3}){2}-|[0-9]{7,8}-?)[0-9Kk]")
 _EMAIL = re.compile(
-    r"([^\s@.]+(?:\.[^\s@.]+)*)@([a-z0-9-]+(?:\.[a-z0-9-]+)*)(\.[a-z]{2,})",
+    r"([^\s@.]+(?:\.[^\s@.]+)*)@([a-z0-9-]+(?:\.[a-z0-9-]+)*)(\.[a-z]+)",
     re.IGNORECASE,
 )
 _PHONE = re.compile(r"\+?(?:[0-9]+[ .-]?)?(?:\([0-9]+\)[ .-]?)?[0-9]+(?:[ .-][0-9]+)*")
@@ -21,6 +21,9 @@ def _mask_digits(value: str, keep_first: int, keep_last: int) -> str:
 
 
 def _mask_generic(value: str) -> str:
+    if len(value) == 1 and value.isalnum():
+        return "*" if value.isalpha() else "#"
+
     result = []
     in_letters = False
     for char in value:
@@ -34,21 +37,30 @@ def _mask_generic(value: str) -> str:
     return "".join(result)
 
 
+def _mask_email_part(part: str) -> str | None:
+    if len(part) == 1:
+        return "*"
+    for index, char in enumerate(part):
+        if char.isalpha():
+            return "*" * index + char + "*" * (len(part) - index - 1)
+    return None
+
+
 def mask(value: str, kind: ValueKind) -> str:
     if kind == ValueKind.RUT and _RUT.fullmatch(value):
         return value[0] + re.sub(r"[0-9]", "*", value[1:-1]) + value[-1]
 
     if kind == ValueKind.EMAIL and (email := _EMAIL.fullmatch(value)):
         local, domain, tld = email.groups()
-        first_local = next((i for i, char in enumerate(local) if char.isalpha()), None)
-        first_domain = next((i for i, char in enumerate(domain) if char.isalpha()), None)
-        if first_local is not None and first_domain is not None:
-            return (
-                "*" * first_local + local[first_local] + "*" * (len(local) - first_local - 1)
-                + "@"
-                + "*" * first_domain + domain[first_domain] + "*" * (len(domain) - first_domain - 1)
-                + tld
-            )
+        masked_local = _mask_email_part(local)
+        masked_domain = _mask_email_part(domain)
+        if masked_local is not None and masked_domain is not None:
+            return f"{masked_local}@{masked_domain}{tld}"
+
+        # Una parte larga sin letras activa la regla genérica para el correo.
+        local = "*" if len(local) == 1 else local
+        domain = "*" if len(domain) == 1 else domain
+        return _mask_generic(f"{local}@{domain}{tld}")
 
     if kind in (ValueKind.PHONE, ValueKind.CARD):
         digits = "".join(re.findall(r"[0-9]", value))

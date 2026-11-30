@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -6,12 +7,26 @@ from typer.core import TyperCommand
 
 from rastro.connectors.postgres import PostgresConnector
 from rastro.connectors.types import ConnectionFailed, SchemaNotFound
+from rastro.llm.budget import UnknownModel, load_prices
+from rastro.llm.client import LLMCallError
+from rastro.llm.layer import BudgetExceeded, LLMOptions
+from rastro.llm.openai_client import MissingExtra, MissingKey, make_openai_client
+from rastro.llm.prompt import SYSTEM_PROMPT
 from rastro.scanner import ScanRequest, run_scan
 
 try:
     from typer._click.exceptions import UsageError
 except ImportError:
     from click import UsageError
+
+
+_make_llm_client = make_openai_client
+
+
+def _positive_usd(value: float | None) -> float | None:
+    if value is not None and (not math.isfinite(value) or value <= 0):
+        raise UsageError("El tope en USD debe ser positivo.")
+    return value
 
 
 def _exit_with_error(message: str, code: int) -> NoReturn:
@@ -44,6 +59,23 @@ def scan(
         list[str] | None, typer.Option("--exclude-table", metavar="PATRÓN")
     ] = None,
     sample_size: Annotated[int, typer.Option("--sample-size", min=1)] = 50,
+    llm: Annotated[bool, typer.Option("--llm", help="Revisa las candidatas con IA.")] = False,
+    llm_model: Annotated[str | None, typer.Option(
+        "--llm-model", help="Modelo de IA (por defecto: gpt-6-luna).",
+    )] = None,
+    llm_effort: Annotated[str | None, typer.Option(
+        "--llm-effort", help="Esfuerzo de razonamiento (por defecto: low).",
+    )] = None,
+    llm_max_usd: Annotated[float | None, typer.Option(
+        "--llm-max-usd", callback=_positive_usd, help="Tope del costo en USD (por defecto: 0.15).",
+    )] = None,
+    llm_max_columns: Annotated[int | None, typer.Option(
+        "--llm-max-columns", min=1, help="Máximo de candidatas por escaneo (por defecto: 300).",
+    )] = None,
+    llm_dry_run: Annotated[Path | None, typer.Option(
+        "--llm-dry-run", metavar="ARCHIVO.jsonl",
+        help="Guarda las peticiones y estima su costo sin llamar al proveedor.",
+    )] = None,
 ) -> None:
     """Escanea una base de datos PostgreSQL."""
     if not url:
@@ -58,13 +90,39 @@ def scan(
         if output.is_dir():
             _exit_with_error("La ruta de salida es una carpeta; indica un archivo.", 2)
 
-    request = ScanRequest(
-        sample_size=sample_size, schemas=schema or [], exclude_tables=exclude_table or []
-    )
+    options = None
+    if llm or llm_dry_run is not None:
+        if llm_dry_run is not None:
+            if not llm_dry_run.parent.is_dir():
+                _exit_with_error(
+                    "La carpeta del archivo JSONL no existe. Créala antes de escanear.", 2
+                )
+            if llm_dry_run.is_dir():
+                _exit_with_error("La ruta del archivo JSONL es una carpeta; indica un archivo.", 2)
+        options = LLMOptions(
+            model=llm_model if llm_model is not None else LLMOptions.model,
+            effort=llm_effort if llm_effort is not None else LLMOptions.effort,
+            max_usd=llm_max_usd if llm_max_usd is not None else LLMOptions.max_usd,
+            max_columns=llm_max_columns if llm_max_columns is not None else LLMOptions.max_columns,
+            dry_run=llm_dry_run,
+        )
+    elif any(value is not None for value in (llm_model, llm_effort, llm_max_usd, llm_max_columns)):
+        _exit_with_error("Las opciones de la capa IA requieren --llm.", 2)
+
+    request = ScanRequest(sample_size=sample_size, schemas=schema or [],
+                          exclude_tables=exclude_table or [], llm=options)
     try:
+        client = None
+        if options is not None:
+            load_prices().for_model(options.model)
+            if options.dry_run is None:
+                client = _make_llm_client(
+                    options.model, options.effort, system_prompt=SYSTEM_PROMPT
+                )
         connector = PostgresConnector(url)
         try:
-            result = run_scan(connector, request, lambda message: typer.echo(message, err=True))
+            result = run_scan(connector, request, lambda message: typer.echo(message, err=True),
+                              llm_client=client)
         finally:
             connector.close()
 
@@ -72,6 +130,8 @@ def scan(
         if output is None:
             typer.echo(text)
             return
+    except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
+        _exit_with_error(str(exc), 2)
     except ConnectionFailed:
         _exit_with_error("No se pudo conectar a PostgreSQL.", 1)
     except SchemaNotFound:

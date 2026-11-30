@@ -6,9 +6,21 @@ from pathlib import Path
 
 import pytest
 
-from eval.evaluate import LabelRow, evaluate, load_labels, main
+from eval.evaluate import LabelRow, evaluate, load_labels, load_scan, main
 from rastro.detection.thresholds import CONFIDENCE_THRESHOLD
-from rastro.models import Column, Detector, Finding, Scan, Status, Suppression, Table
+from rastro.models import (
+    Column,
+    Detector,
+    Finding,
+    LLMOutcome,
+    LLMReview,
+    LLMSettings,
+    LLMSummary,
+    Scan,
+    Status,
+    Suppression,
+    Table,
+)
 
 LABEL_HEADER = ("schema", "table", "column", "split", "personal", "sensitive", "category", "note")
 
@@ -325,3 +337,331 @@ def test_main_invalid_arguments_exit_with_code_two(capsys):
 
     assert error.value.code == 2
     assert capsys.readouterr().err == "Los argumentos no son válidos. Consulte --help.\n"
+
+
+@pytest.fixture
+def legacy_scan():
+    return {
+        "schema_version": "1", "rastro_version": "0.0.0",
+        "started_at": "2026-11-27T00:00:00Z", "finished_at": "2026-11-27T00:00:00Z",
+        "source": {
+            "engine": "postgresql", "database": "prueba", "user": "lector",
+            "host": None, "port": None,
+        },
+        "settings": {"sample_size": 1, "schemas": [], "excluded_tables": [], "layers": ["name"]},
+        "summary": {
+            "tables": 1, "columns": 1, "personal": 1, "sensitive": 0,
+            "ambiguous": 0, "failed_tables": 0,
+        },
+        "tables": [{
+            "schema": "orbita", "name": "bitacora_lunar", "estimated_rows": 1,
+            "sampled_rows": 1, "error": None, "columns": [{
+                "name": "firma_orbital", "data_type": "text", "nullable": True,
+                "null_ratio": 0.0, "status": "personal", "sensitive": False,
+                "categories": ["identifier"], "masked_samples": [],
+                "findings": [{
+                    "category": "identifier", "sensitivity": "low", "confidence": 1.0,
+                    "detector": "name", "rule_id": "firma", "evidence": "firma",
+                }],
+                "suppressed": [{"detector": "name", "rule_id": "codigo", "context": "lunar"}],
+            }],
+        }],
+    }
+
+
+def test_reads_v1_json(legacy_scan, tmp_path):
+    text = json.dumps(legacy_scan)
+    migrated = load_scan(text)
+    current = Scan.model_validate({**legacy_scan, "schema_version": "2"})
+    assert migrated == load_scan(current.to_json()) == current
+    labels = [_label("firma_orbital", personal=True, schema="orbita", table="bitacora_lunar")]
+    assert evaluate(migrated, labels) == evaluate(current, labels)
+    assert evaluate(migrated, labels).splits["dev"].tp == 1
+    args = _cli_args(tmp_path, current, labels)
+    Path(args[0]).write_text(text, encoding="utf-8")
+    assert main(args) == 0
+
+
+@pytest.mark.parametrize("field", [
+    "settings", "summary", "llm_review", "layers", "findings", "suppressed", "schema_version",
+])
+def test_rejects_v2_fields_in_v1_and_unknown_version(legacy_scan, tmp_path, capsys, field):
+    column = legacy_scan["tables"][0]["columns"][0]
+    if field in ("settings", "summary"):
+        legacy_scan[field]["llm"] = None
+    elif field == "llm_review":
+        column[field] = None
+    elif field == "layers":
+        legacy_scan["settings"][field].append("llm")
+    elif field == "schema_version":
+        legacy_scan[field] = "3"
+    else:
+        column[field][0]["detector"] = "llm"
+
+    text = json.dumps(legacy_scan)
+    with pytest.raises(ValueError):
+        load_scan(text)
+    args = _cli_args(tmp_path, _scan(), [])
+    Path(args[0]).write_text(text, encoding="utf-8")
+    assert main(args) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "El JSON del escaneo no es válido.\n"
+    assert captured.out == ""
+
+
+def test_sealed_split_is_private(tmp_path, capsys):
+    suppression = Suppression(rule_id="lacre_regla", context="lacre_contexto", detector="pattern")
+    scan = _scan(
+        _table(_column("visible")),
+        _table(
+            _column("lacre_fp", Status.PERSONAL, suppressed=[suppression]),
+            _column("lacre_sin_etiqueta"), schema="lacre_esquema", name="lacre_tabla",
+        ),
+        _table(_column("lacre_vecina"), schema="lacre_esquema", name="lacre_anexo"),
+        _table(_column("lacre_otra"), name="lacre_compartida"),
+    )
+    labels = [
+        _label("visible", personal=False), _label("reservada", split="holdout", personal=False),
+        _label(
+            "lacre_fp", split="sealed", personal=False, schema="lacre_esquema", table="lacre_tabla",
+        ),
+        _label("lacre_fn", split="sealed", personal=True, table="lacre_compartida"),
+    ]
+    metrics = evaluate(scan, labels)
+    assert list(metrics.splits) == ["dev", "holdout", "sealed"]
+    sealed = metrics.splits["sealed"]
+    assert (sealed.labeled, sealed.fp, sealed.fn, sealed.tp, sealed.tn) == (2, 1, 1, 0, 0)
+    assert sealed.false_positives is sealed.false_negatives is None
+    assert sealed.suppressions == {"total": 1}
+    assert metrics.unlabeled == []
+    args = _cli_args(tmp_path, scan, labels)
+    assert load_labels(Path(args[1])) == labels
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    saved = next((tmp_path / "results").glob("metrics-*.json")).read_text(encoding="utf-8")
+    for output in (captured.out, captured.err, saved):
+        assert "lacre_" not in output
+    assert "Partición sealed" in captured.out
+    assert "3 columnas sin etiqueta" in captured.err
+
+
+def _reviewed(name, outcome, *, sensitive=False):
+    upgraded = outcome == LLMOutcome.UPGRADED
+    reason = "table_context" if upgraded else None
+    findings = [Finding(
+        detector=Detector.LLM, category="identifier", sensitivity="medium",
+        confidence=CONFIDENCE_THRESHOLD, rule_id="llm", evidence=reason,
+    )] if upgraded else []
+    column = _column(
+        name, Status.PERSONAL if upgraded else Status.AMBIGUOUS,
+        findings=findings, sensitive=sensitive,
+    )
+    column.llm_review = LLMReview(outcome=outcome, reason=reason)
+    return column
+
+
+def _llm_scan(*tables, model="modelo-lunar", effort="low", cost=0.03):
+    scan = _scan(*tables)
+    scan.settings.layers = ["name", "pattern", "llm"]
+    scan.settings.llm = LLMSettings(
+        provider="openai", model=model, effort=effort, max_usd=1.0, max_columns=200,
+        prompt_version="prueba", prices_verified_at="2026-11-27", dry_run=False,
+    )
+    outcomes = [
+        col.llm_review.outcome for table in tables for col in table.columns if col.llm_review
+    ]
+    skipped_budget = outcomes.count(LLMOutcome.SKIPPED_BUDGET)
+    skipped_limit = outcomes.count(LLMOutcome.SKIPPED_LIMIT)
+    scan.summary.llm = LLMSummary(
+        candidate_columns=len(outcomes),
+        sent_columns=len(outcomes) - skipped_budget - skipped_limit,
+        upgraded_columns=outcomes.count(LLMOutcome.UPGRADED), skipped_budget=skipped_budget,
+        skipped_limit=skipped_limit, calls=4, failed_calls=1, invalid_items=2, input_tokens=120,
+        cached_input_tokens=40, output_tokens=33, reasoning_tokens=11, cost_usd=cost,
+        stopped_by_budget=False, duration_s=2.5,
+    )
+    return scan
+
+
+def _several_args(tmp_path, scans, labels):
+    args = _cli_args(tmp_path, scans[0], labels)
+    extra_paths = []
+    for index, scan in enumerate(scans[1:], start=2):
+        path = tmp_path / f"scan-{index}.json"
+        path.write_text(scan.to_json(), encoding="utf-8")
+        extra_paths.append(str(path))
+    return [args[0], *extra_paths, *args[1:]]
+
+
+def _saved(tmp_path):
+    path, = (tmp_path / "results").glob("metrics-*.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_ablation_removes_only_upgrades():
+    scan = _llm_scan(_table(
+        _reviewed("bruma", "upgraded", sensitive=True),
+        _column("nube", Status.PERSONAL),
+        _column("vapor", Status.AMBIGUOUS, sensitive=True),
+    ))
+    labels = [_label(name, personal=True, sensitive=name != "nube") for name in
+              ("bruma", "nube", "vapor")]
+    ablation = evaluate(scan, labels).splits["dev"].ablation
+    assert ablation["rules_llm"] == {
+        "tp": 2, "fp": 0, "fn": 1, "tn": 0, "precision": 1, "recall": 2/3,
+        "f1": 0.8, "sensitive_recall": 1,
+    }
+    assert ablation["rules_only"] == {
+        "tp": 1, "fp": 0, "fn": 2, "tn": 0, "precision": 1, "recall": 1/3,
+        "f1": 0.5, "sensitive_recall": 0,
+    }
+    assert ablation["delta"] == pytest.approx({
+        "precision": 0, "recall": 1/3, "f1": 0.3, "sensitive_recall": 1,
+    })
+
+
+def test_no_llm_preserves_scores_in_every_split():
+    scan = _scan(_table(_column("estela", Status.AMBIGUOUS, sensitive=True)))
+    metrics = evaluate(scan, [
+        _label("estela", personal=True, sensitive=True),
+        _label("ausente", personal=False, split="sealed"),
+    ])
+    assert metrics.usage is None
+    for split in metrics.splits.values():
+        assert split.layer is None
+        ablation = split.ablation
+        assert ablation["rules_only"] == ablation["rules_llm"]
+        for name in ("precision", "recall", "f1", "sensitive_recall"):
+            assert ablation["delta"][name] == (None if getattr(split, name) is None else 0.0)
+
+
+def test_layer_counts_only_labeled_candidates_and_distinguishes_unsent():
+    outcomes = ("upgraded", "upgraded", "unchanged", "error", "skipped_budget", "skipped_limit")
+    scan = _llm_scan(_table(
+        *(_reviewed(f"onda{i}", outcome) for i, outcome in enumerate(outcomes)),
+        _column("plana"), _reviewed("extra", "upgraded"),
+    ))
+    labels = [_label(f"onda{i}", personal=i in (0, 2, 3, 4)) for i in range(len(outcomes))]
+    labels.append(_label("plana", personal=False))
+    metrics = evaluate(scan, labels)
+    assert metrics.splits["dev"].layer == {
+        "candidates": 6, "sent": 4, "sent_ratio": 4/7,
+        "upgraded": 2, "upgraded_personal": 1, "precision": 0.5,
+        "candidates_personal": 4, "recovered": 1, "recall": 0.25,
+        "false_positives": ["sandbox.records.onda1"],
+        "false_negatives": [f"sandbox.records.onda{i}" for i in (2, 3, 4)],
+    }
+    empty = metrics.splits["holdout"].layer
+    assert empty["precision"] is empty["recall"] is empty["sent_ratio"] is None
+
+
+def test_layer_lists_sorted_dev_errors():
+    scan = _llm_scan(_table(
+        _reviewed("zeta", "upgraded"), _reviewed("omega", "error"),
+        _reviewed("alfa", "upgraded"), _reviewed("beta", "skipped_budget"),
+    ))
+    labels = [_label(col.name, personal=col.name in ("omega", "beta"))
+              for col in scan.tables[0].columns]
+    layer = evaluate(scan, labels).splits["dev"].layer
+    assert layer["false_positives"] == ["sandbox.records.alfa", "sandbox.records.zeta"]
+    assert layer["false_negatives"] == ["sandbox.records.beta", "sandbox.records.omega"]
+
+
+@pytest.mark.parametrize(("columns", "normalized"), [(200, 0.015), (0, None)])
+def test_usage_from_scan_summary(columns, normalized):
+    scan = _llm_scan()
+    scan.summary.columns = columns
+    assert evaluate(scan, []).usage == {
+        "calls": 4, "failed_calls": 1, "invalid_items": 2, "input_tokens": 120,
+        "cached_input_tokens": 40, "output_tokens": 33, "reasoning_tokens": 11,
+        "cost_usd": 0.03, "cost_per_100_columns": normalized, "duration_s": 2.5,
+    }
+
+
+def test_three_runs_aggregate_optional_scores_and_unlabeled_union(tmp_path, capsys):
+    scans = [
+        _llm_scan(_table(
+            *(_reviewed(name, "upgraded") for name in ("iris", "halo")[:count]),
+            _column("compartida"), _column(f"extra{index}"),
+        ), cost=cost)
+        for index, (count, cost) in enumerate([(2, 0.05), (0, 0.02), (1, 0.02)])
+    ]
+    labels = [_label(name, personal=True) for name in ("iris", "halo")]
+    assert main(_several_args(tmp_path, scans, labels)) == 0
+    saved = _saved(tmp_path)
+    assert [run["splits"]["dev"]["tp"] for run in saved["runs"]] == [2, 0, 1]
+    assert saved["unlabeled"] == [f"sandbox.records.{name}" for name in
+                                  ("compartida", "extra0", "extra1", "extra2")]
+    assert set(saved["aggregate"]) == {"splits", "usage"}
+    dev = saved["aggregate"]["splits"]["dev"]
+    assert dev["ablation"]["rules_llm"]["recall"] == {"mean": 0.5, "min": 0, "max": 1}
+    assert dev["layer"]["upgraded"] == {"mean": 1, "min": 0, "max": 2}
+    assert dev["layer"]["precision"] == {"mean": 1, "min": 1, "max": 1}
+    assert dev["sensitive_recall"] == dict.fromkeys(("mean", "min", "max"))
+    usage = saved["aggregate"]["usage"]
+    assert usage["cost_usd"] == pytest.approx({"mean": 0.03, "min": 0.02, "max": 0.05})
+    assert "stopped_by_budget" not in usage
+    for split in saved["aggregate"]["splits"].values():
+        assert "split" not in split
+        for group in (split, split["layer"]):
+            assert "false_positives" not in group and "false_negatives" not in group
+    out, err = capsys.readouterr()
+    assert "Corridas 3" in out and all(word in out for word in ("media", "mín.", "máx."))
+    assert "sandbox.records" not in out
+    assert "4 columnas sin etiqueta" in err and err.count("sandbox.records.compartida") == 1
+
+
+@pytest.mark.parametrize("difference", ["model", "effort", "disabled"])
+def test_incomparable_runs_fail_without_metrics(tmp_path, capsys, difference):
+    other = _scan() if difference == "disabled" else _llm_scan(**{difference: "diferente"})
+    assert main(_several_args(tmp_path, [_llm_scan(), other], [])) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == "Los escaneos no son comparables: deben usar el mismo modelo y esfuerzo de IA.\n"
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_private_layer_errors_never_expose_names(tmp_path, capsys, count):
+    tables, labels = [], []
+    for split in ("holdout", "sealed"):
+        schema, table = f"oculto_s_{split}", f"oculto_t_{split}"
+        tables.append(_table(
+            _reviewed("oculto_fp", "upgraded"), _reviewed("oculto_fn", "unchanged"),
+            _column("oculto_extra"), schema=schema, name=table,
+        ))
+        for name, personal in [("oculto_fp", False), ("oculto_fn", True)]:
+            labels.append(_label(name, personal=personal, split=split, schema=schema, table=table))
+    assert main(_several_args(tmp_path, [_llm_scan(*tables)] * count, labels)) == 0
+    saved = _saved(tmp_path)
+    out, err = capsys.readouterr()
+    assert "oculto_" not in out + err + json.dumps(saved)
+    assert "2 columnas sin etiqueta" in err
+    for run in saved.get("runs", [saved]):
+        for split in ("holdout", "sealed"):
+            layer = run["splits"][split]["layer"]
+            assert layer["false_positives"] is layer["false_negatives"] is None
+
+
+def test_single_v1_report_keeps_flat_structure(legacy_scan, tmp_path, capsys):
+    labels = [_label("firma_orbital", personal=True, schema="orbita", table="bitacora_lunar")]
+    args = _cli_args(tmp_path, _scan(), labels)
+    Path(args[0]).write_text(json.dumps(legacy_scan), encoding="utf-8")
+    assert main(args) == 0
+    saved = _saved(tmp_path)
+    assert set(saved) == {"splits", "unlabeled", "usage"}
+    dev = saved["splits"]["dev"]
+    assert saved["unlabeled"] == [] and dev["tp"] == dev["ablation"]["rules_llm"]["tp"] == 1
+    out = capsys.readouterr().out
+    assert all(label in out for label in ("Solo reglas:", "Reglas + IA:", "Diferencia:"))
+
+
+def test_repeating_same_path_gives_identical_statistics(tmp_path):
+    args = _cli_args(tmp_path, _scan(_table(_column("eco"))), [_label("eco", personal=False)])
+    assert main([args[0], *args]) == 0
+    saved = _saved(tmp_path)
+    assert saved["runs"][0] == saved["runs"][1]
+    assert saved["aggregate"]["usage"] is None
+    dev = saved["aggregate"]["splits"]["dev"]
+    assert dev["layer"] is None
+    assert dev["ablation"]["rules_llm"]["tn"] == {"min": 1, "max": 1, "mean": 1}

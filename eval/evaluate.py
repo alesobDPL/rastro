@@ -8,16 +8,35 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from statistics import mean
 
 from rastro.detection.thresholds import CONFIDENCE_THRESHOLD
-from rastro.models import Column, Detector, Scan, Status
+from rastro.models import Column, Detector, LLMOutcome, Scan, Status, Summary
 
 _LABEL_FIELDS = ["schema", "table", "column", "split", "personal", "sensitive", "category", "note"]
-_SPLITS = ("dev", "holdout")
+_SPLITS = ("dev", "holdout", "sealed")
 _LAYER_BY_DETECTORS = {
     frozenset({Detector.NAME}): "name_only",
     frozenset({Detector.PATTERN}): "pattern_only",
     frozenset({Detector.NAME, Detector.PATTERN}): "both",
+}
+_SCORE_LABELS = {
+    "precision": "precisión", "recall": "exhaustividad", "f1": "F1",
+    "sensitive_recall": "sensibles",
+}
+_ABLATION_LABELS = {"rules_only": "Solo reglas", "rules_llm": "Reglas + IA", "delta": "Diferencia"}
+_LAYER_LABELS = {
+    "candidates": "Candidatas", "sent": "Enviadas", "sent_ratio": "Porcentaje enviado",
+    "upgraded": "Subidas", "upgraded_personal": "Subidas personales", "precision": "Precisión",
+    "candidates_personal": "Candidatas personales", "recovered": "Recuperadas",
+    "recall": "Exhaustividad",
+}
+_USAGE_LABELS = {
+    "calls": "Llamadas", "failed_calls": "Llamadas fallidas", "invalid_items": "Ítems no válidos",
+    "input_tokens": "Tokens de entrada", "cached_input_tokens": "Tokens de entrada en caché",
+    "output_tokens": "Tokens de salida", "reasoning_tokens": "Tokens de razonamiento",
+    "cost_usd": "Costo (USD)", "cost_per_100_columns": "Costo por 100 columnas (USD)",
+    "duration_s": "Duración (s)",
 }
 
 
@@ -51,12 +70,40 @@ class SplitMetrics:
     suppressions: dict[str, int]
     false_positives: list[str] | None
     false_negatives: list[str] | None
+    ablation: dict
+    layer: dict | None
 
 
 @dataclass
 class Metrics:
     splits: dict[str, SplitMetrics]
     unlabeled: list[str]
+    usage: dict | None
+
+
+def load_scan(text: str) -> Scan:
+    document = json.loads(text)
+    if not isinstance(document, dict) or document.get("schema_version") != "1":
+        return Scan.model_validate(document)
+
+    document["schema_version"] = "2"
+    scan = Scan.model_validate(document)
+    # model_fields_set distingue un null explícito de un campo ausente en v1.
+    if (
+        "llm" in scan.settings.model_fields_set
+        or "llm" in scan.summary.model_fields_set
+        or "llm" in scan.settings.layers
+    ):
+        raise ValueError("El escaneo de versión 1 contiene datos de IA.")
+    for table in scan.tables:
+        for column in table.columns:
+            if (
+                "llm_review" in column.model_fields_set
+                or any(item.detector == Detector.LLM for item in column.findings)
+                or any(item.detector == Detector.LLM for item in column.suppressed)
+            ):
+                raise ValueError("El escaneo de versión 1 contiene datos de IA.")
+    return scan
 
 
 def _parse_boolean(value: str) -> bool:
@@ -96,12 +143,69 @@ def _ratio(numerator: float, denominator: float) -> float | None:
     return numerator / denominator if denominator else None
 
 
+@dataclass
+class _Confusion:
+    tp: int = 0
+    fp: int = 0
+    fn: int = 0
+    tn: int = 0
+    sensitive_detected: int = 0
+
+    def record(self, personal: bool, predicted: bool, sensitive_hit: bool) -> None:
+        if predicted:
+            self.tp += personal
+            self.fp += not personal
+        else:
+            self.fn += personal
+            self.tn += not personal
+        self.sensitive_detected += sensitive_hit
+
+    def scores(self, sensitive_labeled: int) -> dict:
+        precision = _ratio(self.tp, self.tp + self.fp)
+        recall = _ratio(self.tp, self.tp + self.fn)
+        f1 = None
+        if precision is not None and recall is not None:
+            f1 = _ratio(2 * precision * recall, precision + recall)
+        return {
+            "tp": self.tp, "fp": self.fp, "fn": self.fn, "tn": self.tn,
+            "precision": precision, "recall": recall, "f1": f1,
+            "sensitive_recall": _ratio(self.sensitive_detected, sensitive_labeled),
+        }
+
+
+def _layer_metrics(reviews: list[tuple[LabelRow, LLMOutcome]], labeled: int, private: bool) -> dict:
+    sent = upgraded_count = upgraded_personal = candidates_personal = 0
+    false_positives = []
+    false_negatives = []
+    for label, outcome in reviews:
+        sent += outcome in (LLMOutcome.UPGRADED, LLMOutcome.UNCHANGED, LLMOutcome.ERROR)
+        upgraded = outcome == LLMOutcome.UPGRADED
+        upgraded_count += upgraded
+        upgraded_personal += upgraded and label.personal
+        candidates_personal += label.personal
+        if not private and upgraded != label.personal:
+            errors = false_positives if upgraded else false_negatives
+            errors.append(f"{label.schema}.{label.table}.{label.column}")
+    return {
+        "candidates": len(reviews), "sent": sent, "sent_ratio": _ratio(sent, labeled),
+        "upgraded": upgraded_count, "upgraded_personal": upgraded_personal,
+        "precision": _ratio(upgraded_personal, upgraded_count),
+        "candidates_personal": candidates_personal,
+        "recovered": upgraded_personal, "recall": _ratio(upgraded_personal, candidates_personal),
+        "false_positives": None if private else sorted(false_positives),
+        "false_negatives": None if private else sorted(false_negatives),
+    }
+
+
 def _evaluate_split(
     split: str, labels: Sequence[LabelRow], columns: dict[tuple[str, str, str], Column],
+    llm_enabled: bool,
 ) -> SplitMetrics:
-    tp = fp = fn = tn = 0
-    ambiguous = ambiguous_personal = sensitive_labeled = sensitive_detected = 0
-    private = split == "holdout"
+    combined = _Confusion()
+    rules = _Confusion()
+    reviews = []
+    ambiguous = ambiguous_personal = sensitive_labeled = 0
+    private = split != "dev"
     by_layer = dict.fromkeys(_LAYER_BY_DETECTORS.values(), 0)
     suppressions = {"total": 0} if private else {}
     false_positives: list[str] | None = None if private else []
@@ -112,24 +216,24 @@ def _evaluate_split(
         column = columns.get(key)
         predicted_personal = column is not None and column.status == Status.PERSONAL
         sensitive_labeled += label.sensitive
+        sensitive_hit = label.sensitive and column is not None and column.sensitive
+        combined.record(label.personal, predicted_personal, sensitive_hit)
+        if llm_enabled:
+            review = column.llm_review if column is not None else None
+            upgraded = review is not None and review.outcome == LLMOutcome.UPGRADED
+            rules_personal = predicted_personal and not upgraded
+            rules.record(label.personal, rules_personal, sensitive_hit and rules_personal)
+            if review is not None:
+                reviews.append((label, review.outcome))
 
-        if label.personal and predicted_personal:
-            tp += 1
-        elif predicted_personal:
-            fp += 1
-            if false_positives is not None:
-                false_positives.append(".".join(key))
-        elif label.personal:
-            fn += 1
-            if false_negatives is not None:
-                false_negatives.append(".".join(key))
-        else:
-            tn += 1
+        if predicted_personal and not label.personal and false_positives is not None:
+            false_positives.append(".".join(key))
+        if label.personal and not predicted_personal and false_negatives is not None:
+            false_negatives.append(".".join(key))
 
         if column is None:
             continue
 
-        sensitive_detected += label.sensitive and column.sensitive
         if column.status == Status.AMBIGUOUS:
             ambiguous += 1
             ambiguous_personal += label.personal
@@ -149,33 +253,39 @@ def _evaluate_split(
                 suppression_key = f"{suppression.rule_id}|{suppression.context}"
                 suppressions[suppression_key] = suppressions.get(suppression_key, 0) + 1
 
-    precision = _ratio(tp, tp + fp)
-    recall = _ratio(tp, tp + fn)
-    f1 = None
-    if precision is not None and recall is not None:
-        f1 = _ratio(2 * precision * recall, precision + recall)
+    rules_llm = combined.scores(sensitive_labeled)
+    rules_only = rules.scores(sensitive_labeled) if llm_enabled else rules_llm.copy()
+    delta = {
+        key: rules_llm[key] - rules_only[key]
+        if rules_llm[key] is not None and rules_only[key] is not None else None
+        for key in _SCORE_LABELS
+    }
 
     return SplitMetrics(
         split=split,
         labeled=len(labels),
-        tp=tp,
-        fp=fp,
-        fn=fn,
-        tn=tn,
-        precision=precision,
-        recall=recall,
-        f1=f1,
-        sensitive_recall=_ratio(sensitive_detected, sensitive_labeled),
+        **rules_llm,
         ambiguous=ambiguous,
         ambiguous_personal=ambiguous_personal,
         by_layer=by_layer,
         suppressions=suppressions,
         false_positives=sorted(false_positives) if false_positives is not None else None,
         false_negatives=sorted(false_negatives) if false_negatives is not None else None,
+        ablation={"rules_only": rules_only, "rules_llm": rules_llm, "delta": delta},
+        layer=_layer_metrics(reviews, len(labels), private) if llm_enabled else None,
     )
 
 
-def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, int]:
+def _usage(summary: Summary) -> dict | None:
+    if summary.llm is None:
+        return None
+    usage = summary.llm.model_dump(include=set(_USAGE_LABELS))
+    cost_per_column = _ratio(summary.llm.cost_usd, summary.columns)
+    usage["cost_per_100_columns"] = None if cost_per_column is None else cost_per_column * 100
+    return usage
+
+
+def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, set[tuple[str, str, str]]]:
     columns = {
         (table.schema_name, table.name, column.name): column
         for table in scan.tables for column in table.columns
@@ -187,10 +297,10 @@ def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, int]:
     labeled_keys = {(label.schema, label.table, label.column) for label in labels}
     unlabeled_keys = columns.keys() - labeled_keys
     dev_tables = {(label.schema, label.table) for label in labels_by_split["dev"]}
-    holdout_tables = {(label.schema, label.table) for label in labels_by_split["holdout"]}
-    private_tables = holdout_tables - dev_tables
+    private_tables = {(label.schema, label.table) for label in labels if label.split != "dev"}
+    private_tables -= dev_tables
     private_schemas = (
-        {schema for schema, _ in holdout_tables} - {schema for schema, _ in dev_tables}
+        {schema for schema, _ in private_tables} - {schema for schema, _ in dev_tables}
     )
     unlabeled = sorted(
         ".".join((schema, table, column))
@@ -199,10 +309,11 @@ def _evaluate(scan: Scan, labels: Sequence[LabelRow]) -> tuple[Metrics, int]:
     )
 
     splits = {
-        split: _evaluate_split(split, split_labels, columns)
+        split: _evaluate_split(split, split_labels, columns, scan.settings.llm is not None)
         for split, split_labels in labels_by_split.items()
+        if split != "sealed" or split_labels
     }
-    return Metrics(splits, unlabeled), len(unlabeled_keys)
+    return Metrics(splits, unlabeled, _usage(scan.summary)), unlabeled_keys
 
 
 def evaluate(scan: Scan, labels: Sequence[LabelRow]) -> Metrics:
@@ -214,7 +325,13 @@ def _format_score(score: float | None) -> str:
     return "n/a" if score is None else f"{score:.3f}"
 
 
-def _print_summary(metrics: Metrics, unlabeled_count: int) -> None:
+def _format_number(number: int | float | None, *, percentage: bool = False) -> str:
+    if number is None:
+        return "n/a"
+    return f"{number:.1%}" if percentage else f"{number:g}"
+
+
+def _print_summary(metrics: Metrics) -> None:
     for split in metrics.splits.values():
         print(f"Partición {split.split}")
         print(f"  Columnas etiquetadas {split.labeled}")
@@ -246,13 +363,87 @@ def _print_summary(metrics: Metrics, unlabeled_count: int) -> None:
                 for key in split.false_negatives:
                     print(f"    {key}")
 
+        for variant, title in _ABLATION_LABELS.items():
+            scores = split.ablation[variant]
+            line = " | ".join(
+                f"{label} {_format_score(scores[key])}" for key, label in _SCORE_LABELS.items()
+            )
+            print(f"  {title}: {line}")
+        layer = split.layer
+        if layer is not None:
+            percentage = _format_number(layer["sent_ratio"], percentage=True)
+            print(
+                f"  Capa IA: candidatas {layer['candidates']} | enviadas {layer['sent']} "
+                f"({percentage}) | subidas {layer['upgraded']} | "
+                f"precisión {_format_score(layer['precision'])} | "
+                f"exhaustividad {_format_score(layer['recall'])}"
+            )
+            for key, title in (("false_positives", "Falsos positivos"),
+                               ("false_negatives", "Falsos negativos")):
+                if layer[key]:
+                    print(f"  {title} de la capa IA")
+                    for name in layer[key]:
+                        print(f"    {name}")
+    if metrics.usage is not None:
+        print("Uso de la IA")
+        for key, label in _USAGE_LABELS.items():
+            print(f"  {label}: {_format_number(metrics.usage[key])}")
+
+
+def _aggregate(records: list[dict]) -> dict:
+    aggregate = {}
+    keys = dict.fromkeys(key for record in records for key in record)
+    for key in keys:
+        # Las listas de errores privadas son null incluso cuando todas las corridas las ocultan.
+        if key in ("false_positives", "false_negatives", "unlabeled"):
+            continue
+        values = [record[key] for record in records if record.get(key) is not None]
+        if not values:
+            empty_stats = dict.fromkeys(("mean", "min", "max"))
+            aggregate[key] = None if key in ("layer", "usage") else empty_stats
+        elif isinstance(values[0], dict):
+            aggregate[key] = _aggregate(values)
+        elif type(values[0]) in (int, float):
+            aggregate[key] = {"mean": mean(values), "min": min(values), "max": max(values)}
+    return aggregate
+
+
+def _print_statistics(values: dict, labels: dict[str, str]) -> None:
+    for key, label in labels.items():
+        stats = values[key]
+        parts = (
+            f"{title} {_format_number(stats[field], percentage=key == 'sent_ratio')}"
+            for field, title in (("mean", "media"), ("min", "mín."), ("max", "máx."))
+        )
+        print(f"    {label}: " + " | ".join(parts))
+
+
+def _print_aggregate(aggregate: dict, count: int) -> None:
+    print(f"Corridas {count}")
+    counts = {"tp": "Verdaderos positivos", "fp": "Falsos positivos",
+              "fn": "Falsos negativos", "tn": "Verdaderos negativos"}
+    for name, split in aggregate["splits"].items():
+        print(f"Partición {name}")
+        for variant, title in _ABLATION_LABELS.items():
+            print(f"  {title}")
+            labels = _SCORE_LABELS if variant == "delta" else counts | _SCORE_LABELS
+            _print_statistics(split["ablation"][variant], labels)
+        if split["layer"] is not None:
+            print("  Capa IA")
+            _print_statistics(split["layer"], _LAYER_LABELS)
+    if aggregate["usage"] is not None:
+        print("Uso de la IA")
+        _print_statistics(aggregate["usage"], _USAGE_LABELS)
+
+
+def _warn_unlabeled(unlabeled: list[str], unlabeled_count: int) -> None:
     if unlabeled_count:
         warning = (
             "Se omitió 1 columna sin etiqueta." if unlabeled_count == 1
             else f"Se omitieron {unlabeled_count} columnas sin etiqueta."
         )
         print(f"Aviso. {warning}", file=sys.stderr)
-        for key in metrics.unlabeled:
+        for key in unlabeled:
             print(f"  {key}", file=sys.stderr)
 
 
@@ -268,12 +459,12 @@ class _HelpFormatter(argparse.HelpFormatter):
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _ArgumentParser(
-        description="Compara un escaneo con las etiquetas y guarda las métricas por partición.",
+        description="Compara los escaneos con las etiquetas y guarda las métricas por partición.",
         add_help=False,
         formatter_class=_HelpFormatter,
     )
     required = parser.add_argument_group("Argumentos posicionales")
-    required.add_argument("scan_json", type=Path, help="Archivo JSON del escaneo")
+    required.add_argument("scan_json", type=Path, nargs="+", help="Archivos JSON de escaneo")
     required.add_argument("labels_csv", type=Path, help="Archivo CSV de etiquetas")
     options = parser.add_argument_group("Opciones")
     options.add_argument("-h", "--help", action="help", help="Muestra esta ayuda y sale")
@@ -284,13 +475,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        scan = Scan.from_json(args.scan_json.read_text(encoding="utf-8"))
+        scans = [load_scan(path.read_text(encoding="utf-8")) for path in args.scan_json]
     except OSError:
         print("No se pudo leer el archivo de escaneo.", file=sys.stderr)
         return 1
     except ValueError:
         print("El JSON del escaneo no es válido.", file=sys.stderr)
         return 1
+
+    configurations = {
+        (scan.settings.llm.model, scan.settings.llm.effort) if scan.settings.llm else None
+        for scan in scans
+    }
+    if len(configurations) > 1:
+        print(
+            "Los escaneos no son comparables: deben usar el mismo modelo y esfuerzo de IA.",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         labels = load_labels(args.labels_csv)
@@ -301,20 +503,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("El archivo de etiquetas no es válido.", file=sys.stderr)
         return 1
 
-    metrics, unlabeled_count = _evaluate(scan, labels)
+    runs = []
+    unlabeled_keys = set()
+    for scan in scans:
+        metrics, keys = _evaluate(scan, labels)
+        runs.append(asdict(metrics))
+        unlabeled_keys.update(keys)
+    if len(runs) == 1:
+        report = runs[0]
+    else:
+        report = {
+            "runs": runs, "aggregate": _aggregate(runs),
+            "unlabeled": sorted({key for run in runs for key in run["unlabeled"]}),
+        }
     timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     results_path = args.results_dir / f"metrics-{timestamp}.json"
     try:
         args.results_dir.mkdir(parents=True, exist_ok=True)
         results_path.write_text(
-            json.dumps(asdict(metrics), ensure_ascii=False, indent=2) + "\n",
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
     except OSError:
         print("No se pudo guardar el archivo de métricas.", file=sys.stderr)
         return 1
 
-    _print_summary(metrics, unlabeled_count)
+    if len(runs) == 1:
+        _print_summary(metrics)
+    else:
+        _print_aggregate(report["aggregate"], len(runs))
+    _warn_unlabeled(report["unlabeled"], len(unlabeled_keys))
     return 0
 
 
