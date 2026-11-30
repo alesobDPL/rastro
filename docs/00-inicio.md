@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1, E8 y F2 (capa IA) terminadas y en `main` (F2: merge `5416ea6` y push, 2026-11-30; 624 pruebas OK con la BD, ruff limpio). F3 (reportes) en implementación: spec y plan **Aprobados** (2026-11-30).
 - **Funcionalidad activa:** F3 Reportes HTML, Markdown y CSV con puntaje de riesgo y marcas en `rastro.yml`. Spec: [2026-11-30-reportes-design.md](superpowers/specs/2026-11-30-reportes-design.md). Plan: [2026-11-30-reportes.md](superpowers/plans/2026-11-30-reportes.md). Rama `feat/reportes`.
-- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 integrado completo: E22 (HTML) y E23 (riesgo en el escaneo) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 3 (E24, T7) redactado y listo; sigue la demo D1.
+- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 integrado completo: E22 (HTML) y E23 (riesgo en el escaneo) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; lote 3 integrado: E24 (T7) en `feat/reportes`, pruebas del conjunto OK con la BD y ruff limpio; sigue la demo D1.
 - **Último avance:** lote 2 integrado (2026-11-30). Redactado y comprobado el encargo E24 (pruebas de integración, marcas, inyección, empaquetado y README), en estado `listo`. Los hallazgos menores quedan para una etapa de corrección, en `docs/privado/fases-y-pruebas/f3-correcciones-pendientes.md`.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** lanzar E24 a Codex (lote 3 de F3), con el sí del propietario. Después: auditar, aceptar, integrar, demo D1, etapa de corrección (C1–C6) y revisión final antes de decidir el merge a `main`. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** demo D1 de F3 (`--config` fuera del repo, revisión visual a 1280, 375 e impresión, aceptación del propietario). Después: etapa de corrección (C1–C6) y revisión final antes de decidir el merge a `main`. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -37,7 +37,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E21 vista, Markdown, CSV y `rastro report` (F3 T4) | 1 · F3 | integrado | — |
 | E22 reporte HTML (F3 T5) | 2 · F3 | integrado en feat/reportes (aceptado 2026-11-30) | — |
 | E23 riesgo en el escaneo (F3 T6) | 2 · F3 | integrado en feat/reportes (aceptado 2026-11-30, 2 rondas) | — |
-| E24 integración de reportes, marcas, empaquetado y README (F3 T7) | 3 · F3 | listo | lanzar a Codex (sí del propietario) |
+| E24 integración de reportes, marcas, empaquetado y README (F3 T7) | 3 · F3 | integrado en feat/reportes (aceptado 2026-11-30, 2 rondas; rueda verificada) | — |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
