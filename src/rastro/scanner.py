@@ -23,6 +23,7 @@ from rastro.models import (
     Table,
     ValueKind,
 )
+from rastro.risk import assess
 
 
 @dataclass
@@ -135,6 +136,7 @@ def run_scan(
             client=llm_client, progress=progress,
         )
         layers.append("llm")
+    assessment = assess(tables)
     columns = [column for table in tables for column in table.columns]
     active_columns = [column for column in columns if column.dismissal is None]
     return Scan(
@@ -149,6 +151,7 @@ def run_scan(
             layers=layers,
             llm=llm_settings,
             config=config_settings,
+            risk_model_version=assessment.model_version,
         ),
         summary=Summary(
             tables=len(tables),
@@ -159,6 +162,8 @@ def run_scan(
             dismissed=len(columns) - len(active_columns),
             failed_tables=sum(table.error is not None for table in tables),
             llm=llm_summary,
+            risk=assessment.summary,
         ),
         tables=tables,
+        recommendations=assessment.recommendations,
     )

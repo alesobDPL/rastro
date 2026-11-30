@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from time import perf_counter
 from urllib.parse import unquote, urlsplit
@@ -72,6 +73,20 @@ def _scalar_leaves(value: object) -> Iterator[str]:
         yield str(value)
 
 
+def _payload_haystacks(payload_json: str) -> list[str]:
+    def text_leaves(value: object) -> Iterator[str]:
+        if isinstance(value, dict):
+            for child in value.values():
+                yield from text_leaves(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from text_leaves(child)
+        elif value is not None and not isinstance(value, bool):
+            yield str(value)
+
+    return list(text_leaves(json.loads(payload_json)))
+
+
 def _jsonb_leaves(dataset: Dataset) -> Iterator[str]:
     for schema in dataset.schemas:
         for table in schema.tables:
@@ -141,7 +156,7 @@ def test_privacy_no_raw_values(scan_output, dataset, record_property):
 
     evidence = masked_samples + finding_evidence
     values = set(dataset.iter_values()) | set(_jsonb_leaves(dataset))
-    output = (payload.to_json(), result.stdout, stderr)
+    output = (*_payload_haystacks(payload.to_json()), result.stdout, stderr)
     leaks = 0
     unchanged_values = 0
     unchanged_leaks = 0

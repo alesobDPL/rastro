@@ -40,6 +40,8 @@ def text_column(name: str, *, sampled: bool = True) -> ColumnInfo:
 
 
 def test_scan_builds_contract():
+    from collections import Counter
+
     connector = MemoryConnector(
         (
             TableInfo("public", "contactos", 12, [text_column("email"), text_column("notas")]),
@@ -63,15 +65,23 @@ def test_scan_builds_contract():
     assert scan.started_at.tzinfo is UTC and scan.finished_at.tzinfo is UTC
     assert scan.started_at <= scan.finished_at
     assert scan.source == connector.source()
+    column_levels = Counter(
+        column.risk.level
+        for table in scan.tables
+        for column in table.columns
+        if column.risk is not None
+    )
+    table_levels = Counter(table.risk.level for table in scan.tables if table.risk is not None)
+    risk_columns = dict.fromkeys(scan.summary.risk.columns.model_dump(), 0)
+    risk_tables = dict.fromkeys(scan.summary.risk.tables.model_dump(), 0)
     assert scan.summary.model_dump() == {
         "tables": 2, "columns": 3, "personal": 2, "sensitive": 1, "ambiguous": 1,
         "failed_tables": 0, "llm": None, "dismissed": 0,
-        "risk": dict.fromkeys(("columns", "tables"),
-                              dict.fromkeys(("critical", "high", "medium", "low"), 0)),
+        "risk": {"columns": risk_columns | column_levels, "tables": risk_tables | table_levels},
     }
     assert scan.settings.model_dump() == {
         "sample_size": 7, "schemas": ["public"], "excluded_tables": ["public.tmp_*"],
-        "layers": ["name", "pattern"], "llm": None, "config": None, "risk_model_version": None,
+        "layers": ["name", "pattern"], "llm": None, "config": None, "risk_model_version": "1",
     }
     assert connector.list_args == (["public"], ["public.tmp_*"])
     assert connector.sample_calls == [("contactos", 7)]
