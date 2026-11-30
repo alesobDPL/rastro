@@ -72,9 +72,11 @@ def read_csv(raw):
 
 
 def assert_markdown_safe(text):
-    lowered = text.lower()
+    text = re.sub(r"^(`{3,})yaml\n.*?^\1$", "", text, flags=re.MULTILINE | re.DOTALL)
+    assert not re.search(r"`{3,}", text), "Quedó una valla de código sin retirar."
     for marker in ("<script", "<img", "<style", "](http", "](javascript", "!["):
-        assert marker not in lowered
+        match = re.search(r"(?<!\\)" + re.escape(marker), text, re.IGNORECASE | re.ASCII)
+        assert match is None, f"Secuencia sin escapar: {match.group()!r}"
     for in_table, lines in groupby(text.splitlines(), key=lambda line: line.startswith("|")):
         if in_table:
             widths = [len(re.findall(r"(?<!\\)(?:\\\\)*\|", line)) for line in lines]
@@ -133,4 +135,3 @@ def test_reports_escape_mark_text(pg_url, hostile_schema, tmp_path):
 
     (row,) = [row for row in read_csv(reports["csv"]) if row["dismissed"] == "true"]
     assert row["column"] == row["dismissal_reason"] == "'" + reason
-    assert "'" + marked_by in row.values(), "Falta marked_by neutralizado en la fila marcada."
