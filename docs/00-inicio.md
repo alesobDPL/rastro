@@ -9,7 +9,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) entregado, sin abrir hasta después de H2.
 - **Último avance:** E16 y E17 auditados e integrados; suite completa con la BD 613 pruebas OK, 0 omitidas, ruff limpio; CA17 (privacidad del payload) en verde (2026-11-30).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** H1b (recalcular el presupuesto del dry-run con el enmascarado nuevo; antes, volver a quitar `rrhh`/`municipio` de la BD de desarrollo) y luego H2 (el propietario aporta `OPENAI_API_KEY` solo por variable de entorno). E15 no se abre hasta después de H2 (resolver antes que su prueba recarga `rrhh`/`municipio`).
+- **Siguiente paso:** H1b hecho (2026-11-30): el dry-run de dev y colegio da una cota de USD 0,10 y el payload auditado está limpio; falta que el propietario lo vea. Luego H2 (el propietario aporta `OPENAI_API_KEY` solo por variable de entorno). E15 no se abre hasta después de H2 (resolver antes que su prueba recarga `rrhh`/`municipio`).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
