@@ -2,14 +2,14 @@
 
 Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales de una base de datos y un repositorio, los clasifica por sensibilidad y recomienda acciones, sin que los datos salgan del servidor.
 
-## Estado actual · actualizado 2026-11-27
+## Estado actual · actualizado 2026-11-30
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lote 0 (E9) y lote 1 (E10, E11, E12) integrados.
-- **Lote en curso:** lote 2 de F2. E13 y E14 aceptados e integrados en `feat/capa-ia` (2026-11-29); E15 (conjunto sellado) entregado, sin abrir hasta después de H2.
-- **Último avance:** E13 y E14 auditados sin hallazgos e integrados; suite del conjunto 411 pruebas OK, ruff limpio (2026-11-29).
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados; E15 parado hasta H2.
+- **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) entregado, sin abrir hasta después de H2.
+- **Último avance:** E16 y E17 auditados e integrados; suite completa con la BD 613 pruebas OK, 0 omitidas, ruff limpio; CA17 (privacidad del payload) en verde (2026-11-30).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** lote 3 de F2 (T8): redactar y lanzar su encargo. E15 no se abre hasta después de H2 (antes de integrarlo, resolver que su prueba recarga `rrhh`/`municipio` en la BD de desarrollo).
+- **Siguiente paso:** H1b (recalcular el presupuesto del dry-run con el enmascarado nuevo; antes, volver a quitar `rrhh`/`municipio` de la BD de desarrollo) y luego H2 (el propietario aporta `OPENAI_API_KEY` solo por variable de entorno). E15 no se abre hasta después de H2 (resolver antes que su prueba recarga `rrhh`/`municipio`).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -29,6 +29,8 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E13 candidatas, enmascarado, payload, prompt (F2 T5) | 2 · F2 | integrado | — |
 | E14 precios, presupuesto, cliente OpenAI (F2 T6) | 2 · F2 | integrado | — |
 | E15 conjunto sellado (F2 T7) | 2 · F2 | entregado | no abrir hasta H2 |
+| E16 escáner y CLI con capa IA (F2 T8) | 3 · F2 | integrado | — |
+| E17 enmascarado de nombres adyacentes (H1) | 3 · F2 | integrado | — |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
