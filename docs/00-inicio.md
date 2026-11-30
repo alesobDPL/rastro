@@ -9,7 +9,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 (E22 HTML, E23 riesgo en el escaneo) con la ronda 1 entregada y auditada: E22 verde (761 pruebas con la BD, ruff limpio), E23 con 1 prueba aún roja por un falso positivo de la propia prueba de privacidad (hojas booleanas); lote 3 (T7) y la demo D1 siguen.
 - **Último avance:** E18 aceptado por el propietario e integrado (2026-11-30); los hallazgos menores quedan para una etapa de corrección, en `docs/privado/fases-y-pruebas/f3-correcciones-pendientes.md`. Redactados los encargos E19, E20 y E21.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** esperar a Codex (E23 ronda 2, autorizada el 2026-11-30: omitir hojas bool/None en _payload_haystacks); auditar y presentar. E22 aceptado e integrado. Contexto de las rondas (E22: ajustar `test_command.py::test_unexpected_error`, que esperaba el fallo del esqueleto; E23: `test_scan_e2e.py::test_privacy_no_raw_values`, falso positivo `leve` ⊂ `level`). Los menores van a `f3-correcciones-pendientes.md` (C5, C6). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** el propietario acepta E23 (ronda 2 entregada y auditada: 758 pruebas OK con la BD, ruff limpio); luego integrarlo y seguir con el lote 3. E22 ya integrado. Contexto de las rondas (E22: ajustar `test_command.py::test_unexpected_error`, que esperaba el fallo del esqueleto; E23: `test_scan_e2e.py::test_privacy_no_raw_values`, falso positivo `leve` ⊂ `level`). Los menores van a `f3-correcciones-pendientes.md` (C5, C6). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -36,7 +36,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E20 riesgo y recomendaciones (F3 T3) | 1 · F3 | integrado | — |
 | E21 vista, Markdown, CSV y `rastro report` (F3 T4) | 1 · F3 | integrado | — |
 | E22 reporte HTML (F3 T5) | 2 · F3 | integrado en feat/reportes (aceptado 2026-11-30) | — |
-| E23 riesgo en el escaneo (F3 T6) | 2 · F3 | devuelto (ronda 2, en Codex) | Codex: omitir hojas bool/None en la prueba de privacidad; luego auditar |
+| E23 riesgo en el escaneo (F3 T6) | 2 · F3 | entregado y auditado (ronda 2, 758 pruebas OK con la BD) | Propietario: aceptar |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
