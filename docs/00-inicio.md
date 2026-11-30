@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1, E8 y F2 (capa IA) terminadas y en `main` (F2: merge `5416ea6` y push, 2026-11-30; 624 pruebas OK con la BD, ruff limpio). F3 (reportes) en implementación: spec y plan **Aprobados** (2026-11-30).
 - **Funcionalidad activa:** F3 Reportes HTML, Markdown y CSV con puntaje de riesgo y marcas en `rastro.yml`. Spec: [2026-11-30-reportes-design.md](superpowers/specs/2026-11-30-reportes-design.md). Plan: [2026-11-30-reportes.md](superpowers/plans/2026-11-30-reportes.md). Rama `feat/reportes`.
-- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 (E19 T2, E20 T3, E21 T4 en paralelo) lanzado a Codex (2026-11-30), a la espera de las entregas; lote 2 (T5, T6), lote 3 (T7) y la demo D1 siguen.
+- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 (E19 T2, E20 T3, E21 T4 en paralelo) entregado por Codex y auditado por Claude (2026-11-30), a la espera del propietario; lote 2 (T5, T6), lote 3 (T7) y la demo D1 siguen.
 - **Último avance:** E18 aceptado por el propietario e integrado (2026-11-30); los hallazgos menores quedan para una etapa de corrección, en `docs/privado/fases-y-pruebas/f3-correcciones-pendientes.md`. Redactados los encargos E19, E20 y E21.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** esperar a Codex (E19, E20 y E21 corren en paralelo, sin archivos en común); al recoger, Claude audita cada uno y el propietario acepta o devuelve. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** el propietario decide: E19 y E20 sin hallazgos (recomendado aceptar); E21 con un hallazgo que bloquea la suite (H1: `test_report_stub` espera el mensaje del esqueleto; recomendado devolver a ronda 1 autorizando editar esa prueba). Los menores van a `f3-correcciones-pendientes.md` (C5, C6). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -32,9 +32,9 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E16 escáner y CLI con capa IA (F2 T8) | 3 · F2 | integrado | — |
 | E17 enmascarado de nombres adyacentes (H1) | 3 · F2 | integrado | — |
 | E18 contrato v3, `rastro.yml` y esqueletos (F3 T1) | 0 · F3 | integrado | — |
-| E19 marcas de `rastro.yml` en el escaneo (F3 T2) | 1 · F3 | en curso | esperar a Codex |
-| E20 riesgo y recomendaciones (F3 T3) | 1 · F3 | en curso | esperar a Codex |
-| E21 vista, Markdown, CSV y `rastro report` (F3 T4) | 1 · F3 | en curso | esperar a Codex |
+| E19 marcas de `rastro.yml` en el escaneo (F3 T2) | 1 · F3 | entregado y auditado | propietario: aceptar o devolver |
+| E20 riesgo y recomendaciones (F3 T3) | 1 · F3 | entregado y auditado | propietario: aceptar o devolver |
+| E21 vista, Markdown, CSV y `rastro report` (F3 T4) | 1 · F3 | entregado, auditado con H1 | propietario: devolver a ronda 1 (H1) |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
