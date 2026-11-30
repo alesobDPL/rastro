@@ -39,7 +39,7 @@ class TableSpec:
 @dataclass(frozen=True)
 class SchemaSpec:
     name: str
-    split: Literal["dev", "holdout"]
+    split: Literal["dev", "holdout", "sealed"]
     tables: list[TableSpec]
 
 
@@ -723,10 +723,14 @@ def _school(values: _Values) -> SchemaSpec:
 
 
 def build_dataset(seed: int = DEFAULT_SEED) -> Dataset:
+    from eval.dataset.sealed import build_sealed_schemas
+
     fake = Faker("es_CL")
     fake.seed_instance(seed)
     values = _Values(fake)
-    return Dataset([_veterinary(values), _ecommerce(values), _school(values)])
+    return Dataset(
+        [_veterinary(values), _ecommerce(values), _school(values), *build_sealed_schemas()]
+    )
 
 
 def label_rows(dataset: Dataset) -> list[dict[str, str]]:
