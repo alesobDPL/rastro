@@ -6,7 +6,6 @@ from typing import Annotated, Literal, NoReturn
 import typer
 
 from rastro.models import Scan
-from rastro.report import html as html_module
 from rastro.report.csv_report import render_csv
 from rastro.report.markdown import render_markdown
 from rastro.report.view import build_view
@@ -67,7 +66,12 @@ def report(
             payload = render_csv(scan)
         else:
             view = build_view(scan)
-            rendered = html_module.render_html(view) if fmt == "html" else render_markdown(view)
+            if fmt == "html":
+                from rastro.report import html as html_module
+
+                rendered = html_module.render_html(view)
+            else:
+                rendered = render_markdown(view)
             payload = (rendered.rstrip("\r\n") + "\n").encode("utf-8")
 
         try:

@@ -1,0 +1,371 @@
+{%- macro badge(level) -%}
+<span class="badge{% if level == 'critical' %} critical{% elif level == 'high' %} high{% elif level == 'medium' %} medium{% elif level == 'low' %} low{% elif level == 'ambiguous' %} ambiguous{% endif %}">{{ level | label }}</span>
+{%- endmacro -%}
+{%- macro risk_score(risk) -%}
+  {% if risk %}{{ badge(risk.level) }} {{ risk.score }}{% else %}—{% endif %}
+{%- endmacro -%}
+{%- macro table_head(headers) -%}
+<thead><tr>{% for heading in headers %}<th scope="col">{{ heading }}</th>{% endfor %}</tr></thead>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reporte de {{ view.header.database }}</title>
+  <style>
+    :root {
+      --text: #1f2328;
+      --background: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --critical: #b42318;
+      --high: #c4320a;
+      --medium: #9a6700;
+      --low: #1a7f37;
+      --ambiguous: #6e7781;
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px;
+      background: var(--background);
+      color: var(--text);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    h1, h2, h3, p, ul, dl, pre { margin: 0 0 12px; }
+    h1 { font-size: 28px; }
+    h2 { font-size: 20px; }
+    h3 { font-size: 16px; }
+    section { margin: 28px 0; }
+    code, pre, .column { font-family: monospace; }
+    pre, .literal { white-space: pre-wrap; }
+    pre, .notice, .metric, details {
+      border: 1px solid var(--border);
+      padding: 12px;
+    }
+    pre, .notice, .metric { background: var(--surface); }
+    .metrics, .metadata {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+      gap: 12px;
+    }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+    .metric dd { font-size: 28px; font-weight: 600; }
+    .badge {
+      display: inline-block;
+      border: 2px solid var(--badge-color, var(--border));
+      padding: 0 8px;
+      border-radius: 12px;
+      background: var(--background);
+      color: var(--badge-color, var(--text));
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .critical { --badge-color: var(--critical); }
+    .high { --badge-color: var(--high); }
+    .medium { --badge-color: var(--medium); }
+    .low { --badge-color: var(--low); }
+    .ambiguous { --badge-color: var(--ambiguous); }
+    .table-wrap { max-width: 100%; max-height: 480px; overflow-x: auto; margin-bottom: 12px; }
+    table { width: 100%; border-spacing: 0; font-size: 14px; }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    thead th { position: sticky; top: 0; background: var(--surface); }
+    .inventory table { min-width: 680px; }
+    article, details { margin-bottom: 12px; }
+    article { border-top: 1px solid var(--border); padding-top: 12px; }
+    summary { cursor: pointer; font-weight: 600; }
+    summary h2 { display: inline; }
+    .details-body { margin-top: 12px; }
+    a { color: inherit; }
+    .print-heading { display: none; }
+
+    @media (max-width: 480px) {
+      body { padding: 12px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media print {
+      body { max-width: none; padding: 0; }
+      *, thead th { background: none; }
+      nav, summary { display: none; }
+      details::details-content { content-visibility: visible; }
+      details > *:not(summary), .print-heading { display: block; }
+      .table-wrap { max-height: none; overflow: visible; }
+      .inventory table { min-width: 0; }
+      thead th { position: static; }
+      h1, h2, h3 { break-after: avoid; }
+      tr, .notice, pre { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    {% set header = view.header %}
+    <h1>Reporte de {{ header.database }}</h1>
+    <dl class="metadata">
+      <div><dt>Motor</dt><dd>{{ header.engine }}</dd></div>
+      <div><dt>Fecha de inicio</dt><dd>{{ header.started_at.isoformat() }}</dd></div>
+      <div><dt>Versión de Rastro</dt><dd>{{ header.rastro_version }}</dd></div>
+      <div><dt>Capas</dt><dd>{{ header.layers | map('label') | join(', ') }}</dd></div>
+      {% if header.llm_cost_usd is not none %}
+      <div><dt>Modelo de IA</dt><dd>{{ header.llm_model if header.llm_model is not none else '—' }}</dd></div>
+      <div><dt>Costo en USD</dt><dd>{{ header.llm_cost_usd }}</dd></div>
+      {% endif %}
+    </dl>
+    <p class="notice">Herramienta técnica de apoyo; no es asesoría legal</p>
+  </header>
+  <main>
+    <section>
+      <h2>Resumen</h2>
+      {% set summary = view.summary %}
+      <dl class="metrics">
+        {% for name, value in [
+          ('Personales', summary.personal), ('Sensibles', summary.sensitive),
+          ('Ambiguas', summary.ambiguous), ('Marcadas', summary.dismissed),
+          ('Columnas', summary.columns), ('Tablas', summary.tables)
+        ] %}
+        <div class="metric"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+      </dl>
+      <div class="table-wrap">
+        <table>
+          {{ table_head(['Nivel de riesgo', 'Columnas', 'Tablas']) }}
+          <tbody>
+          {% for level in ['critical', 'high', 'medium', 'low'] %}
+            <tr><th scope="row">{{ badge(level) }}</th><td>{{ summary.column_risk[level] }}</td><td>{{ summary.table_risk[level] }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if summary.failed_tables %}
+      <aside class="notice">
+        {% if view.all_tables_failed %}<p>Todas las tablas fallaron.</p>{% endif %}
+        <h3>Tablas con error</h3>
+        <ul>{% for schema, table in summary.failed_tables %}<li class="literal">{{ schema }} · {{ table }}</li>{% endfor %}</ul>
+      </aside>
+      {% endif %}
+    </section>
+
+    <section>
+      <h2>Tablas por riesgo</h2>
+      {% for table in view.risk_tables %}
+      <article>
+        <h3 class="literal">{{ table.schema }} · {{ table.name }}</h3>
+        <p>Riesgo de la tabla: {{ risk_score(table.risk) }}</p>
+        {% if table.columns %}
+        <div class="table-wrap">
+          <table>
+            {{ table_head(['Columna personal', 'Riesgo']) }}
+            <tbody>
+            {% for column in table.columns %}
+              <tr><th class="column literal" scope="row">{{ column.name }}</th><td>{{ risk_score(column.risk) }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% if table.recommendations %}
+        <h3>Recomendaciones</h3>
+        <dl>
+          {% for item in table.recommendations %}
+          <dt>{{ item.title }}</dt><dd>{{ item.text }}</dd>
+          {% endfor %}
+        </dl>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </section>
+
+    <section class="inventory">
+      <h2>Inventario</h2>
+      {% if view.no_personal_columns %}<p>No se encontraron datos personales en la muestra</p>{% endif %}
+      <p>Columnas no personales: {{ view.inventory.not_personal }}</p>
+      {% if view.inventory.tables %}
+      <nav aria-label="Tablas del inventario">
+        <ul>
+          {% for table in view.inventory.tables %}
+          <li><a class="literal" href="#t-{{ loop.index0 }}">{{ table.schema }} · {{ table.name }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      {% endif %}
+      {% for table in view.inventory.tables %}
+      <details id="t-{{ loop.index0 }}"{% if table.open %} open{% endif %}>
+        <summary class="literal">{{ table.schema }} · {{ table.name }}</summary>
+        <div class="details-body">
+          <p class="print-heading literal"><strong>{{ table.schema }} · {{ table.name }}</strong></p>
+          <div class="table-wrap">
+            <table>
+              {{ table_head(['Columna', 'Tipo', 'Estado', 'Sensible', 'Categorías', 'Confianza máxima',
+                             'Detectores', 'Riesgo', 'Recomendaciones']) }}
+              <tbody>
+              {% for column in table.columns %}
+                <tr>
+                  <th class="column literal" scope="row">{{ column.name }}</th>
+                  <td>{{ column.data_type }}</td>
+                  <td>{{ badge(column.status) }}</td>
+                  <td>{{ 'sí' if column.sensitive else 'no' }}</td>
+                  <td>{{ column.categories | map('label') | join(', ') }}</td>
+                  <td>{{ column.max_confidence if column.max_confidence is not none else '—' }}</td>
+                  <td>{{ column.detectors | map('label') | join(', ') }}</td>
+                  <td>
+                    {{ risk_score(column.risk) }}
+                    {% if column.risk and column.risk.factors %}
+                    <ul>{% for factor in column.risk.factors %}<li>{{ factor.code | label }}: {{ factor.points }}</li>{% endfor %}</ul>
+                    {% endif %}
+                  </td>
+                  <td>{{ column.recommendations | map(attribute='title') | join(', ') }}</td>
+                </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if table.columns | selectattr('findings') | list %}
+          <h3>Hallazgos</h3>
+          <div class="table-wrap">
+            <table>
+              {{ table_head(['Columna', 'Categoría', 'Subcategoría', 'Confianza', 'Detector', 'Regla']) }}
+              <tbody>
+              {% for column in table.columns %}
+                {% for finding in column.findings %}
+                <tr>
+                  <th class="column literal" scope="row">{{ column.name }}</th>
+                  <td>{{ finding.category | label }}</td>
+                  <td>{{ finding.subcategory | label if finding.subcategory else '—' }}</td>
+                  <td>{{ finding.confidence }}</td>
+                  <td>{{ finding.detector | label }}</td>
+                  <td class="literal">{{ finding.rule_id }}</td>
+                </tr>
+                {% endfor %}
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endif %}
+        </div>
+      </details>
+      {% endfor %}
+    </section>
+
+    <section>
+      <h2>Revisar</h2>
+      {% if view.review %}
+      <div class="table-wrap">
+        <table>
+          {{ table_head(['Esquema', 'Tabla', 'Columna']) }}
+          <tbody>
+          {% for row in view.review %}
+            <tr><td class="literal">{{ row.schema }}</td><td class="literal">{{ row.table }}</td><td class="column literal">{{ row.column }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>No hay columnas ambiguas sin marca.</p>
+      {% endif %}
+    </section>
+
+    <section>
+      <details>
+        <summary><h2>Marcadas como no personales</h2></summary>
+        <div class="details-body">
+          <p class="print-heading"><strong>Marcadas como no personales</strong></p>
+          {% if view.dismissed %}
+          <div class="table-wrap">
+            <table>
+              {{ table_head(['Esquema', 'Tabla', 'Columna', 'Motivo', 'Marcada por', 'Fecha', 'Advertencia']) }}
+              <tbody>
+              {% for row in view.dismissed %}
+                <tr>
+                  <td class="literal">{{ row.schema }}</td>
+                  <td class="literal">{{ row.table }}</td>
+                  <td class="column literal">{{ row.column }}</td>
+                  <td class="literal">{{ row.reason }}</td>
+                  <td class="literal">{{ row.marked_by or '—' }}</td>
+                  <td>{{ row.marked_at or '—' }}</td>
+                  <td>{{ row.warning or '—' }}</td>
+                </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p>No hay marcas aplicadas.</p>
+          {% endif %}
+        </div>
+      </details>
+    </section>
+
+    {% if view.config %}
+    <section>
+      {% if view.config.stale %}<h2>Marcas obsoletas</h2>{% else %}<h2>Configuración de marcas</h2>{% endif %}
+      <dl class="metadata">
+        <div><dt>Archivo</dt><dd>{{ view.config.file_name }}</dd></div>
+        <div><dt>Marcas</dt><dd>{{ view.config.marks }}</dd></div>
+        <div><dt>Aplicadas</dt><dd>{{ view.config.applied }}</dd></div>
+      </dl>
+      {% if view.config.stale %}
+      <div class="table-wrap">
+        <table>
+          {{ table_head(['Esquema', 'Tabla', 'Columna']) }}
+          <tbody>
+          {% for row in view.config.stale %}
+            <tr><td class="literal">{{ row.schema }}</td><td class="literal">{{ row.table }}</td><td class="column literal">{{ row.column if row.column is not none else '—' }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section>
+      <h2>Cómo se calcula</h2>
+      {% if view.calculation.model_version is not none %}
+      <p>Versión del modelo de riesgo: {{ view.calculation.model_version }}</p>
+      {% endif %}
+      {% if view.calculation.factors %}
+      <div class="table-wrap">
+        <table>
+          {{ table_head(['Factor', 'Puntos']) }}
+          <tbody>
+          {% for factor in view.calculation.factors %}
+            <tr><th scope="row">{{ factor.code | label }}</th><td>{{ factor.points }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      <p>Cortes de nivel: {{ view.calculation.thresholds }}</p>
+    </section>
+
+    <section>
+      <h2>Límites</h2>
+      <ul>{% for item in view.limits %}<li>{{ item }}</li>{% endfor %}</ul>
+    </section>
+
+    <section>
+      <h2>Fragmentos YAML para rastro.yml</h2>
+      {% for fragment in view.yaml_fragments %}
+      <details>
+        <summary>Fragmento {{ loop.index }}</summary>
+        <div class="details-body">
+          <p class="print-heading"><strong>Fragmento {{ loop.index }}</strong></p>
+          <pre><code>{{ fragment }}</code></pre>
+        </div>
+      </details>
+      {% endfor %}
+    </section>
+  </main>
+</body>
+</html>
