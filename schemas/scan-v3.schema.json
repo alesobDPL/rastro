@@ -172,10 +172,12 @@
           "type": "string"
         },
         "marks": {
+          "minimum": 0,
           "title": "Marks",
           "type": "integer"
         },
         "applied": {
+          "minimum": 0,
           "title": "Applied",
           "type": "integer"
         },
@@ -221,6 +223,7 @@
         "marked_by": {
           "anyOf": [
             {
+              "maxLength": 100,
               "type": "string"
             },
             {

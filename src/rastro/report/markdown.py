@@ -121,17 +121,18 @@ def render_markdown(view: ReportView) -> str:
              row.warning)
             for row in view.dismissed
         )),
-        "## Marcas obsoletas",
     ])
     if view.config:
         sections.extend([
+            "## Marcas obsoletas" if view.config.stale else "## Configuración de marcas",
             _table(("Archivo", "Marcas", "Aplicadas"), [
                 (view.config.file_name, view.config.marks, view.config.applied),
             ]),
-            _table(("Esquema", "Tabla", "Columna"), (
-                (mark.schema, mark.table, mark.column) for mark in view.config.stale
-            )),
         ])
+        if view.config.stale:
+            sections.append(_table(("Esquema", "Tabla", "Columna"), (
+                (mark.schema, mark.table, mark.column) for mark in view.config.stale
+            )))
 
     calculation = view.calculation
     sections.append("## Cómo se calcula")

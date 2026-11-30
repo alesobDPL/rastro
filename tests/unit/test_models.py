@@ -167,9 +167,15 @@ def test_password_not_a_field() -> None:
 
 def test_json_schema_file_up_to_date() -> None:
     schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v3.schema.json"
-    assert json.loads(schema_path.read_text(encoding="utf-8")) == Scan.model_json_schema(
-        by_alias=True
-    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert schema == Scan.model_json_schema(by_alias=True)
+    definitions = schema["$defs"]
+    assert definitions["Dismissal"]["properties"]["marked_by"]["anyOf"] == [
+        {"type": "string", "maxLength": 100},
+        {"type": "null"},
+    ]
+    counters = definitions["ConfigSettings"]["properties"]
+    assert counters["marks"]["minimum"] == counters["applied"]["minimum"] == 0
 
 
 def test_v2_schema_file_frozen():
@@ -233,7 +239,21 @@ def test_v3_populated_roundtrip(v3_payload):
     assert scan.summary.risk.columns.high == 1
 
 
+@pytest.mark.parametrize("marked_by", [None, "x" * 100])
+def test_dismissal_accepts_valid_marked_by(marked_by):
+    dismissal = models.Dismissal(scope="column", reason="Nombre de pieza", marked_by=marked_by)
+    assert dismissal.marked_by == marked_by
+
+
+def test_config_settings_accepts_zero_counters(v3_payload):
+    config = models.ConfigSettings(**{**v3_payload["settings"]["config"], "marks": 0, "applied": 0})
+    assert config.marks == config.applied == 0
+
+
 @pytest.mark.parametrize(("path", "value", "error"), [
+    (("tables", 0, "columns", 0, "dismissal", "marked_by"), "x" * 101, "marked_by"),
+    (("settings", "config", "marks"), -1, "marks"),
+    (("settings", "config", "applied"), -1, "applied"),
     (("tables", 0, "risk", "score"), -1, "score"),
     (("tables", 0, "columns", 0, "risk", "score"), 101, "score"),
     (("tables", 0, "columns", 0, "risk", "level"), "unknown", "level"),
