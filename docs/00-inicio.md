@@ -4,12 +4,12 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 ## Estado actual · actualizado 2026-11-30
 
-- **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados, más E15 (conjunto sellado); M3 (medición final) hecha.
-- **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) aceptado e integrado (2026-11-30, prompt congelado).
-- **Último avance:** E16 y E17 auditados e integrados; suite completa con la BD 613 pruebas OK, 0 omitidas, ruff limpio; CA17 (privacidad del payload) en verde (2026-11-30).
+- **Fase:** F1, E8 y F2 (capa IA) terminadas y en `main` (F2: merge `5416ea6` y push, 2026-11-30; 624 pruebas OK con la BD, ruff limpio). F3 (reportes) en fase de plan: spec **Aprobado** (2026-11-30).
+- **Funcionalidad activa:** F3 Reportes HTML, Markdown y CSV con puntaje de riesgo y marcas en `rastro.yml`. Spec: [2026-11-30-reportes-design.md](superpowers/specs/2026-11-30-reportes-design.md). Rama `feat/reportes`.
+- **Lote en curso:** ninguno; falta el plan con su tabla de lotes (lo escribe un subagente Opus).
+- **Último avance:** spec de F3 aprobado por el propietario (2026-11-30), con Jinja2 en `dependencies`, JSON v3 con riesgo y recomendaciones, `rastro.yml` leído automáticamente y pesos 20/40/70 aceptados.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** M3 hecho (2026-11-30): `gpt-6-luna` `none` ×3 y `low` ×3 sobre dev, holdout y sellado, prompt `f2-1` congelado. Con `low`, F1 reglas → reglas + IA: dev 0,866 → 0,938, holdout 0,716 → 0,853, **sellado 0,395 → 0,759** (precisión 0,69, sensibles 0,51); `none` equivale dentro del ruido. Costo USD 0,007–0,012 por escaneo de los cinco esquemas, ≤ 322 s; acumulado de F2 USD 0,059 de 1,50. README actualizado. Decidido (propietario, 2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Merge local de `feat/capa-ia` a `main` hecho (2026-11-30, `5416ea6`), 624 pruebas OK con la BD y ruff limpio; push a origin hecho (2026-11-30). Detalle en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** plan de F3 (subagente Opus) → aprobación del propietario → encargos del lote 0. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |

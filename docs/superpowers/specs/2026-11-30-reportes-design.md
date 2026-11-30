@@ -2,7 +2,7 @@
 
 [Volver a specs](README.md) · [Hoja de ruta](../../hoja-de-ruta.md)
 
-Estado: **Propuesto** el 2026-11-30 (borrador del arquitecto). Las cinco preguntas de §12 fueron **respondidas por el propietario (2026-11-30)**, todas con la recomendación. El spec completo sigue sin aprobar.
+Estado: **Aprobado** por el propietario el 2026-11-30 (propuesto por el arquitecto el mismo día). Las cinco preguntas de §12 fueron **respondidas por el propietario (2026-11-30)**, todas con la recomendación. La aprobación cubre el spec completo, incluidas las decisiones de §10 marcadas «Propuesto» (por ejemplo, Jinja2 en `dependencies`).
 
 ## 1. Intención
 
