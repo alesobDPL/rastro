@@ -147,7 +147,7 @@ _MarkReason = Annotated[str, Field(min_length=1, max_length=200), AfterValidator
 class Dismissal(_ContractModel):
     scope: DismissalScope
     reason: _MarkReason
-    marked_by: str | None = None
+    marked_by: str | None = Field(default=None, max_length=100)
     marked_at: date | None = None
 
 
@@ -162,8 +162,8 @@ class StaleMark(_ContractModel):
 class ConfigSettings(_ContractModel):
     file_name: str = Field(pattern=r"^[^/\\]*$")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    marks: int
-    applied: int
+    marks: int = Field(ge=0)
+    applied: int = Field(ge=0)
     stale: list[StaleMark]
 
 

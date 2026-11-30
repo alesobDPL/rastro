@@ -1,5 +1,9 @@
 import re
+from hashlib import sha256
 
+import pytest
+
+from rastro.models import ConfigSettings
 from tests.unit.report.scans import ODD_NAME, SENTINELS, make_column, make_scan, make_table
 
 
@@ -12,7 +16,7 @@ def test_markdown_sections_and_escaping():
     headings = [line for line in output.splitlines() if line.startswith("## ")]
     assert headings == [
         "## Resumen", "## Tablas por riesgo", "## Inventario", "## Revisar",
-        "## Marcadas como no personales", "## Marcas obsoletas", "## Cómo se calcula",
+        "## Marcadas como no personales", "## Cómo se calcula",
         "## Límites", "## Fragmentos YAML",
     ]
     prose, yaml_block = output.split("## Fragmentos YAML", 1)
@@ -23,3 +27,37 @@ def test_markdown_sections_and_escaping():
     assert all("a|b" not in line for line in prose.splitlines())
     assert "``````yaml\n" in yaml_block and output.endswith("``````\n")
     assert all(item not in output for item in SENTINELS)
+
+
+@pytest.mark.parametrize("has_stale", [False, True])
+def test_markdown_config_section(has_stale):
+    from rastro.report.markdown import render_markdown
+    from rastro.report.view import build_view
+
+    scan = make_scan(make_table("clientes"))
+    scan.settings.config = ConfigSettings(
+        file_name="rastro.yml", sha256="a" * 64, marks=3, applied=2,
+        stale=[dict(schema="public", table="antigua")] if has_stale else [],
+    )
+    output = render_markdown(build_view(scan))
+    config_heading = "## Configuración de marcas"
+    stale_heading = "## Marcas obsoletas"
+    heading = stale_heading if has_stale else config_heading
+    assert output.count(f"\n{heading}\n") == 1
+    assert (config_heading if has_stale else stale_heading) not in output
+    assert output.index("## Marcadas como no personales") < output.index(heading)
+    section = output.split(heading, 1)[1]
+    assert "## Cómo se calcula" in section
+    section = section.split("## Cómo se calcula", 1)[0]
+    assert section.startswith("\n\n| Archivo | Marcas | Aplicadas |\n| --- | --- | --- |\n")
+    assert "| rastro.yml | 3 | 2 |\n" in section
+    if has_stale:
+        assert (
+            "| Esquema | Tabla | Columna |\n| --- | --- | --- |\n| public | antigua |  |" in section
+        )
+        # Huella del Markdown completo del commit base e2e366d658.
+        assert sha256(output.encode("utf-8")).hexdigest() == (
+            "212f33bb031c73b67c7ebf9bfb728479e94851411e01dfa6fdff68b6cb6c7c43"
+        )
+    else:
+        assert "| Esquema | Tabla | Columna |" not in section

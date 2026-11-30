@@ -192,9 +192,10 @@ def test_scan_text_is_inert_and_private_values_are_omitted():
         '{{ 7*7 }} {% raw %} ![x](https://ejemplo.invalid/p.png) '
         '[a](javascript:alert(1)) | ` \\ \n\t\u202e'
     )
-    schema, table, column, reason, marked_by, rule = (
-        f"{kind}: {payload}" for kind in ("schema", "table", "column", "reason", "by", "rule")
+    schema, table, column, reason, rule = (
+        f"{kind}: {payload}" for kind in ("schema", "table", "column", "reason", "rule")
     )
+    marked_by = 'by: <script>alert(1)</script> "><img src=x onerror=alert(1)> {{ 7*7 }}\n\t\u202e'
     active = make_column(column, recommendations=["safe-id", payload])
     active.findings[0].rule_id = rule
     marked = make_column(dismissal=dict(scope="column", reason=reason, marked_by=marked_by))
