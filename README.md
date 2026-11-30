@@ -2,14 +2,15 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **Estado: F1, escaneo de Postgres medible.** Esta versión escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. No usa IA, no escanea repositorios de código y todavía no recomienda acciones. Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **Estado: F2, capa de IA opcional (en la rama `feat/capa-ia`, aún sin fusionar a `main`).** Escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón y, si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. No escanea repositorios de código y todavía no recomienda acciones. Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
 - Lista las tablas y columnas de uno o varios esquemas.
 - Lee una muestra pequeña de cada columna (las primeras 50 filas por defecto, con consultas de solo lectura).
 - Clasifica cada columna como **personal**, **ambigua** o **no personal**, con su categoría (identificador, contacto, financiero, salud, etc.), una confianza y los detectores que la respaldan.
-- Escribe un reporte JSON (contrato v1, [esquema](schemas/scan-v1.schema.json)) donde los valores quedan enmascarados.
+- Opcional (`--llm`): una capa de IA revisa las candidatas y solo puede **subir** el estado de una columna a personal, nunca bajarlo. Sin `--llm`, nada sale de tu máquina.
+- Escribe un reporte JSON donde los valores quedan enmascarados (contrato v2, [esquema](schemas/scan-v2.schema.json); sigue leyéndose el [v1](schemas/scan-v1.schema.json)).
 - Incluye un dataset sintético etiquetado y un evaluador para medir la calidad de la detección con precisión y exhaustividad.
 
 ## Instalación
@@ -39,18 +40,37 @@ rastro scan --schema ventas --schema clientes --exclude-table "ventas.log_*" --s
 
 La URL también puede venir de la variable `RASTRO_DB_URL`. El progreso sale por la salida de errores; el reporte JSON se escribe en el archivo de `-o` o, si se omite, en la salida estándar. `--exclude-table` acepta patrones tipo glob sobre `esquema.tabla`.
 
+## Capa de IA (opcional)
+
+Está apagada por defecto. Para usarla hace falta el extra `llm` y una clave de OpenAI en la variable de entorno `OPENAI_API_KEY` (Rastro no lee archivos `.env`):
+
+```powershell
+pip install -e ".[llm]"
+rastro scan --llm -o reporte.json                   # modelo gpt-6-luna, esfuerzo low, tope USD 0,15
+rastro scan --llm --llm-effort none --llm-max-usd 0.05
+rastro scan --llm-dry-run peticiones.jsonl          # guarda lo que se enviaría y estima el costo, sin red ni clave
+```
+
+**Qué sale hacia OpenAI.** Una petición por tabla con: el nombre del esquema y de la tabla, y de **todas** sus columnas con su tipo, su estado por reglas y sus categorías (contexto); y, solo para las columnas candidatas (las ambiguas, o las no personales sin ningún hallazgo de las reglas y que no son claves), la fracción de nulos, el largo promedio y unas pocas muestras de valores **ya enmascaradas**. Las columnas ya marcadas como personales nunca envían muestras. El enmascarado reemplaza nombres propios por `<NOMBRE>`, RUT por `<RUT>`, correos por `<EMAIL>`, teléfonos por `<TELEFONO>`, códigos por `<CODIGO>` y los dígitos por `#`, también en nombres adyacentes dentro de razones sociales y direcciones. Con `--llm-dry-run` puedes revisar el contenido exacto antes de enviar nada.
+
+**Lo que puede salir igual.** El texto libre sin identificadores sigue legible, incluido contenido sensible como una descripción clínica («paciente felino con diabetes»). Un nombre infrecuente aislado, o seguido de minúsculas, puede escaparse del enmascarado: es un riesgo residual conocido y aceptado. Revisa con `--llm-dry-run` antes de usarlo con datos reales. Los datos enviados quedan sujetos a las condiciones de uso y de tratamiento de datos de OpenAI; consúltalas antes de usar la capa con una base real. Este documento no es asesoría legal.
+
+**Costo.** Una llamada por tabla, con tope por escaneo (`--llm-max-usd`, 0,15 por defecto): al alcanzarlo, las columnas restantes quedan sin revisar por la IA (se registran como `skipped_budget` en el reporte). En la medición final, escanear los cinco esquemas del dataset (236 columnas candidatas, 66 llamadas, todas enviadas) costó entre USD 0,007 y 0,012 por escaneo (466 columnas en total, de las cuales el 51 % fue enviado al modelo), es decir, entre USD 0,0015 y 0,0026 por cada 100 columnas, con un escaneo de 2 a 5 minutos. Son precios de `gpt-6-luna` verificados el 2026-11-27 (USD 0,10 por millón de tokens de entrada, USD 0,50 de salida); cambian, revísalos en OpenAI.
+
 ## Medir la calidad
 
-El repositorio trae un dataset sintético con tres esquemas, 350 columnas etiquetadas junto con su definición y datos generados con Faker (semilla fija 21719):
+El repositorio trae un dataset sintético con cinco esquemas, 466 columnas etiquetadas junto con su definición y datos generados con Faker (semilla fija 21719):
 
-- `veterinaria` y `ecommerce` (**dev**, 280 columnas): sirven para ajustar las reglas.
+- `veterinaria` y `ecommerce` (**dev**, 280 columnas): sirven para ajustar las reglas y el prompt.
 - `colegio` (**holdout**, 70 columnas): no se usa para ajustar nada; solo mide si las mejoras generalizan.
+- `rrhh` y `municipio` (**sellado**, 116 columnas): dominios nuevos con trampas de precisión, creados después de congelar reglas y prompt y medidos una sola vez. El evaluador solo muestra cifras agregadas de `holdout` y `sellado`, nunca la lista de sus errores.
 
 ```powershell
 New-Item -ItemType Directory -Force eval/results   # `-o` no crea la carpeta
 python -m eval.dataset.load
-rastro scan -o eval/results/scan.json
-python eval/evaluate.py eval/results/scan.json eval/dataset/labels.csv
+rastro scan -o eval/results/scan.json                          # solo reglas
+rastro scan --llm -o eval/results/scan-llm.json                # reglas + IA (cuesta unos centavos de dólar)
+python eval/evaluate.py eval/results/scan-llm.json eval/dataset/labels.csv
 ```
 
 Una columna cuenta como detectada solo si queda como *personal*; *ambigua* cuenta como no detectada.
@@ -68,9 +88,31 @@ Una columna cuenta como detectada solo si queda como *personal*; *ambigua* cuent
 
 **Cómo leerlos con honestidad.** La mejora en `dev` es real, pero en gran parte es específica de ese vocabulario: en `holdout`, que no se tocó, la exhaustividad y la exhaustividad en sensibles no cambiaron, y solo mejoró la precisión (un falso positivo menos). La cifra que mejor estima el desempeño sobre una base desconocida es la de `holdout`: **un 58 % de las columnas personales y un 32 % de las sensibles**. Con 70 columnas, además, cada columna mueve las cifras más de un punto. Son datos sintéticos; no equivalen a una base real.
 
+### Resultados con la capa de IA (2026-11-30)
+
+Medición final de F2: `gpt-6-luna`, prompt `f2-1` congelado, reglas sin cambios, los cinco esquemas en cada escaneo. Seis corridas (esfuerzo `none` y `low`, tres de cada uno); se muestra el promedio y, entre paréntesis, el rango.
+
+| Partición | Configuración | Precisión | Exhaustividad | F1 | Exhaustividad en sensibles |
+| --- | --- | --- | --- | --- | --- |
+| dev (280) | solo reglas | 0,978 | 0,777 | 0,866 | 0,407 |
+| dev | reglas + IA (`low`) | 0,948 | 0,929 (0,920–0,938) | 0,938 (0,932–0,942) | 0,778 (0,741–0,815) |
+| holdout (70) | solo reglas | 0,923 | 0,585 | 0,716 | 0,321 |
+| holdout | reglas + IA (`low`) | 0,941 | 0,780 (0,756–0,805) | 0,853 (0,838–0,868) | 0,536 (0,500–0,571) |
+| sellado (116) | solo reglas | 0,500 | 0,327 | 0,395 | 0,000 |
+| sellado | reglas + IA (`low`) | 0,689 | 0,843 (0,816–0,857) | 0,759 (0,748–0,764) | 0,509 (0,474–0,526) |
+
+Con esfuerzo `none` el resultado es prácticamente el mismo (F1 en sellado 0,741, en dev y holdout 0,938 y 0,853) y cuesta algo menos; por eso `low` queda como valor por defecto sin ser una diferencia clara con solo tres corridas.
+
+**Cómo leerlos con honestidad.**
+
+- La cifra que mejor estima el desempeño sobre una base desconocida es la del **sellado**: la capa de IA lleva el F1 de 0,40 a 0,76 y la exhaustividad en sensibles de 0 a 0,51. Aun así, **solo la mitad de las columnas sensibles** se detecta, y de cada tres columnas marcadas como personales **una es un falso positivo** (precisión 0,69).
+- Las reglas solas rinden mucho peor en dominios nuevos (sellado: precisión 0,50, exhaustividad 0,33) que en `dev` (0,98 y 0,78): se ajustaron a ese vocabulario. La mayor parte de los falsos positivos del sellado ya los daban las reglas, no la IA; no se ajustó nada tras ver esas cifras, para no invalidar la medición.
+- Con 116 columnas en el sellado, cada columna mueve las cifras casi un punto. Son datos sintéticos y generados por el propio proyecto; no equivalen a una base real.
+- En `dev` y `holdout` la IA sube la exhaustividad a costa de algo de precisión en `dev` (0,978 → 0,948).
+
 ## Límites conocidos de esta versión
 
-Rastro F1 no puede, con reglas, detectar bien dos tipos de columna. Son un límite documentado y el motivo de la fase siguiente:
+Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los mitiga, no los elimina:
 
 - **Texto libre con datos personales dentro** (observaciones, notas de consulta, relatos, mensajes). El nombre de la columna no lo delata y el contenido es heterogéneo. Estas columnas se marcan **ambiguas** (revisar a mano); no se afirma que contengan datos personales.
 - **Nombres de columna opacos o abreviados** (códigos internos, siglas, nombres sin relación con su contenido) cuando el contenido no calza con un patrón.
@@ -79,13 +121,15 @@ Rastro F1 no puede, con reglas, detectar bien dos tipos de columna. Son un lími
 - **Solo tablas, no vistas:** las vistas no se escanean.
 - **La precisión sintética es optimista:** algunos tokens de nombre son amplios (por ejemplo `monto` o `menor`) y pueden dar falsos positivos en bases reales, que el dataset sintético no ejercita.
 
-La fase **F2** agrega una capa de IA para clasificar el texto libre y los nombres opacos, con un diseño de enmascarado propio para no enviar datos personales.
+- **La capa de IA solo sube estados:** no corrige falsos positivos de las reglas, y puede equivocarse por el contexto de la tabla (por ejemplo, marcar como salud un número de días de internación).
+- **Enmascarado semántico, no garantía:** reduce lo que sale hacia OpenAI pero no lo elimina; ver «Capa de IA (opcional)».
+- **Sensibles:** incluso con IA, aproximadamente la mitad de las columnas sensibles del conjunto sellado quedó sin detectar.
 
 ## Documentación
 
 - [Estado y mapa del proyecto](docs/00-inicio.md)
 - [Arquitectura](docs/arquitectura/README.md) · [decisiones (ADR)](docs/decisiones/README.md)
-- [Diseño de F1](docs/superpowers/specs/2026-11-26-escaneo-postgres-medible-design.md)
+- [Diseño de F1](docs/superpowers/specs/2026-11-26-escaneo-postgres-medible-design.md) · [diseño de F2 (capa de IA)](docs/superpowers/specs/2026-11-27-capa-ia-design.md)
 
 ## Desarrollo
 

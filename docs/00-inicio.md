@@ -5,11 +5,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 ## Estado actual · actualizado 2026-11-30
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados, más E15 (conjunto sellado); falta M3.
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados, más E15 (conjunto sellado); M3 (medición final) hecha.
 - **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) aceptado e integrado (2026-11-30, prompt congelado).
 - **Último avance:** E16 y E17 auditados e integrados; suite completa con la BD 613 pruebas OK, 0 omitidas, ruff limpio; CA17 (privacidad del payload) en verde (2026-11-30).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** H2 cerrado (2026-11-30): `PROMPT_VERSION = "f2-1"` **congelado** por el propietario tras la corrida pagada 1 en dev (exhaustividad 0,777 → 0,938, precisión 0,978 → 0,955, costo USD 0,0073; acumulado USD 0,0078 de 1,50). E15 aceptado e integrado (624 pruebas OK, ruff limpio); dry-run del sellado hecho: cota USD 0,0327 solo sellado y 0,1345 con los cinco esquemas, bajo el tope de 0,15. Siguiente: M3 (matriz `none` vs `low`, 3 corridas cada una, en dev, holdout y sellado).
+- **Siguiente paso:** M3 hecho (2026-11-30): `gpt-6-luna` `none` ×3 y `low` ×3 sobre dev, holdout y sellado, prompt `f2-1` congelado. Con `low`, F1 reglas → reglas + IA: dev 0,866 → 0,938, holdout 0,716 → 0,853, **sellado 0,395 → 0,759** (precisión 0,69, sensibles 0,51); `none` equivale dentro del ruido. Costo USD 0,007–0,012 por escaneo de los cinco esquemas, ≤ 322 s; acumulado de F2 USD 0,059 de 1,50. README actualizado. Pendiente del propietario: ¿limitación conocida o fase de reglas para dominios nuevos (precisión de reglas en el sellado 0,50)?, y el merge de `feat/capa-ia` a `main` (con su sí). Detalle en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
