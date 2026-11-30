@@ -33,9 +33,7 @@ def test_assess_and_scan_contract():
     low = column(sensitivity="low")
     medium = column(sensitivity="medium")
     high = column(sensitivity="high")
-    marked = column(
-        sensitivity="high", dismissal=Dismissal(scope="table", reason="Datos sintéticos")
-    )
+    marked = column(sensitivity="high")
     assess([table("provisional", high)])
     marked.risk = high.risk
     marked.recommendations = ["restrict_access"]
@@ -44,6 +42,7 @@ def test_assess_and_scan_contract():
         table("proveedores", high),
         table("archivados", marked),
     ]
+    marked.dismissal = Dismissal(scope="table", reason="Datos sintéticos")
     result = assess(tables)
     assert isinstance(result, Assessment)
     assert result.model_version == "1"

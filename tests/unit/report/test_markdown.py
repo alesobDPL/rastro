@@ -5,6 +5,7 @@ import pytest
 
 from rastro.models import ConfigSettings
 from tests.unit.report.scans import ODD_NAME, SENTINELS, make_column, make_scan, make_table
+from tests.unit.report.test_view import mixed_scan as mixed_scan
 
 
 def test_markdown_sections_and_escaping():
@@ -55,9 +56,21 @@ def test_markdown_config_section(has_stale):
         assert (
             "| Esquema | Tabla | Columna |\n| --- | --- | --- |\n| public | antigua |  |" in section
         )
-        # Huella del Markdown completo del commit base e2e366d658.
+        # Huella del Markdown completo con los cortes de nivel compartidos.
         assert sha256(output.encode("utf-8")).hexdigest() == (
-            "212f33bb031c73b67c7ebf9bfb728479e94851411e01dfa6fdff68b6cb6c7c43"
+            "dcd7a6c9de739469a3e2645e089486f1fefec5999a9c819e1ef40ad9aafb8b7d"
         )
     else:
         assert "| Esquema | Tabla | Columna |" not in section
+
+
+def test_mixed_marks_are_listed_in_markdown(mixed_scan):
+    from rastro.report.markdown import render_markdown
+    from rastro.report.view import build_view
+
+    output = render_markdown(build_view(mixed_scan))
+    inventory = output.split("## Inventario\n", 1)[1].split("\n## ", 1)[0]
+    marked = output.split("## Marcadas como no personales\n", 1)[1].split("\n## ", 1)[0]
+    for name in (r"rut\_x", r"diag\_x", r"otra\_x"):
+        assert name in marked
+        assert name not in inventory

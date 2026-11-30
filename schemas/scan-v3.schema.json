@@ -516,6 +516,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "title": "Id",
           "type": "string"
         },
@@ -541,21 +542,25 @@
       "properties": {
         "critical": {
           "default": 0,
+          "minimum": 0,
           "title": "Critical",
           "type": "integer"
         },
         "high": {
           "default": 0,
+          "minimum": 0,
           "title": "High",
           "type": "integer"
         },
         "medium": {
           "default": 0,
+          "minimum": 0,
           "title": "Medium",
           "type": "integer"
         },
         "low": {
           "default": 0,
+          "minimum": 0,
           "title": "Low",
           "type": "integer"
         }
@@ -827,6 +832,7 @@
         },
         "dismissed": {
           "default": 0,
+          "minimum": 0,
           "title": "Dismissed",
           "type": "integer"
         },

@@ -58,7 +58,8 @@ def test_invalid_scan(scan_file, payload, message):
 
 
 @pytest.mark.parametrize(("subpath", "message"), [
-    ("no-existe/out", "La carpeta del archivo de salida no existe. Créala antes de escanear."),
+    ("no-existe/out", "La carpeta del archivo de salida no existe. "
+     "Créala antes de generar el reporte."),
     (".", "La ruta de salida es una carpeta; indica un archivo."),
 ])
 def test_output_checked_first(tmp_path, monkeypatch, subpath, message):
@@ -77,12 +78,13 @@ def test_read_error(tmp_path):
         assert result.exit_code == 1 and result.stderr == READ_ERROR + "\n"
 
 
-def test_write_error(scan_file, monkeypatch):
+def test_write_error(scan_file, tmp_path, monkeypatch):
     def denied(*args):
         raise PermissionError("SENTINEL_PATH")
 
     monkeypatch.setattr(Path, "write_bytes", denied)
-    result = RUNNER.invoke(app, ["report", str(scan_file), "-f", "md", "-o", str(scan_file)])
+    target = tmp_path / "reporte.md"
+    result = RUNNER.invoke(app, ["report", str(scan_file), "-f", "md", "-o", str(target)])
     assert result.exit_code == 1 and result.stderr == WRITE_ERROR + "\n"
 
 
@@ -112,3 +114,29 @@ def test_report_imports_are_isolated():
          "& set(sys.modules)"],
         check=True,
     )
+
+
+def test_excessive_json_nesting(scan_file):
+    scan_file.write_text("[" * 200_000 + "]" * 200_000, encoding="utf-8")
+    result = RUNNER.invoke(app, ["report", str(scan_file)])
+    assert result.exit_code == 2 and result.stderr == INVALID + "\n"
+
+
+@pytest.mark.parametrize("fmt", ["html", "md", "csv"])
+@pytest.mark.parametrize("hardlink", [False, True])
+def test_output_cannot_replace_input(scan_file, tmp_path, monkeypatch, fmt, hardlink):
+    target = scan_file
+    if hardlink:
+        target = tmp_path / "enlace.json"
+        target.hardlink_to(scan_file)
+    original = scan_file.read_bytes()
+
+    def unread(*args):
+        pytest.fail("Se intentó leer el escaneo antes de comprobar la salida")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", unread)
+        result = RUNNER.invoke(app, ["report", str(scan_file), "-f", fmt, "-o", str(target)])
+    assert scan_file.read_bytes() == original
+    assert result.exit_code == 2
+    assert result.stderr == "El archivo de salida no puede ser el del escaneo.\n"

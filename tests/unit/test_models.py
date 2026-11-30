@@ -216,10 +216,18 @@ def v3_payload(scan):
         risk={"score": 60, "level": "high", "factors": [
             {"code": "sensitivity_high", "points": 60},
         ]},
-        dismissal={"scope": "column", "reason": "Nombre de pieza", "marked_by": "operador",
-                   "marked_at": "2026-11-30"},
         recommendations=["review"],
     )
+    table["columns"].append(column | {
+        "name": "pieza",
+        "risk": None,
+        "recommendations": [],
+        "dismissal": {
+            "scope": "column", "reason": "Nombre de pieza", "marked_by": "operador",
+            "marked_at": "2026-11-30",
+        },
+    })
+    payload["summary"]["columns"] = len(table["columns"])
     payload["recommendations"] = [{"id": "review", "title": "Revisa", "text": "Revisa el acceso."}]
     payload["summary"].update(dismissed=1, risk={"columns": {"high": 1}, "tables": {"high": 1}})
     payload["settings"].update(
@@ -234,7 +242,7 @@ def test_v3_populated_roundtrip(v3_payload):
     scan = Scan.from_json(json.dumps(v3_payload))
     assert Scan.from_json(scan.to_json()) == scan
     assert scan.tables[0].columns[0].risk.factors[0].points == 60
-    assert scan.tables[0].columns[0].dismissal.reason == "Nombre de pieza"
+    assert scan.tables[0].columns[1].dismissal.reason == "Nombre de pieza"
     assert scan.settings.config.stale[0].schema_name == "taller"
     assert scan.summary.risk.columns.high == 1
 
@@ -251,14 +259,14 @@ def test_config_settings_accepts_zero_counters(v3_payload):
 
 
 @pytest.mark.parametrize(("path", "value", "error"), [
-    (("tables", 0, "columns", 0, "dismissal", "marked_by"), "x" * 101, "marked_by"),
+    (("tables", 0, "columns", 1, "dismissal", "marked_by"), "x" * 101, "marked_by"),
     (("settings", "config", "marks"), -1, "marks"),
     (("settings", "config", "applied"), -1, "applied"),
     (("tables", 0, "risk", "score"), -1, "score"),
     (("tables", 0, "columns", 0, "risk", "score"), 101, "score"),
     (("tables", 0, "columns", 0, "risk", "level"), "unknown", "level"),
     (("tables", 0, "columns", 0, "risk", "factors", 0, "points"), -1, "points"),
-    *((("tables", 0, "columns", 0, "dismissal", "reason"), reason, "reason")
+    *((("tables", 0, "columns", 1, "dismissal", "reason"), reason, "reason")
       for reason in ("", " ", "x" * 201)),
     (("settings", "config", "file_name"), "folder/rastro.yml", "file_name"),
     (("settings", "config", "file_name"), r"folder\rastro.yml", "file_name"),
@@ -273,3 +281,58 @@ def test_v3_rejects_invalid_fields(v3_payload, path, value, error):
     target[path[-1]] = value
     with pytest.raises(ValidationError, match=error):
         Scan.from_json(json.dumps(v3_payload))
+
+
+@pytest.mark.parametrize("key", ["a b", "<x>", "", "a" * 65])
+def test_recommendation_rejects_invalid_id(key):
+    with pytest.raises(ValidationError, match="id"):
+        models.Recommendation(id=key, title="Medida", text="Texto")
+
+
+@pytest.mark.parametrize("key", ["safe-id", "-cmd", "a" * 64])
+def test_recommendation_accepts_valid_id(key):
+    assert models.Recommendation(id=key, title="Medida", text="Texto").id == key
+
+
+@pytest.mark.parametrize("field", ["critical", "high", "medium", "low"])
+def test_risk_counts_are_nonnegative(field):
+    assert getattr(models.RiskCounts(**{field: 0}), field) == 0
+    with pytest.raises(ValidationError, match=field):
+        models.RiskCounts(**{field: -1})
+
+
+def test_summary_dismissed_is_nonnegative(scan):
+    data = scan.summary.model_dump()
+    assert Summary.model_validate(data | {"dismissed": 0}).dismissed == 0
+    with pytest.raises(ValidationError, match="dismissed"):
+        Summary.model_validate(data | {"dismissed": -1})
+
+
+@pytest.mark.parametrize("extra", [
+    {"risk": {"level": "high", "score": 65, "factors": []}},
+    {"recommendations": ["safe-id"]},
+])
+def test_dismissed_column_rejects_risk_and_recommendations(scan, extra):
+    data = scan.tables[0].columns[0].model_dump()
+    dismissal = {"scope": "column", "reason": "demo"}
+    assert Column.model_validate(data | {"dismissal": dismissal}).dismissal is not None
+    with pytest.raises(ValidationError, match="Una columna marcada no puede tener riesgo"):
+        Column.model_validate(data | {"dismissal": dismissal} | extra)
+
+
+def test_unmarked_column_accepts_risk_and_recommendations(scan):
+    data = scan.tables[0].columns[0].model_dump()
+    column = Column.model_validate(data | {
+        "risk": {"level": "high", "score": 65, "factors": []},
+        "recommendations": ["safe-id"],
+    })
+    assert column.risk.score == 65 and column.recommendations == ["safe-id"]
+
+
+def test_readme_documents_report_thresholds():
+    readme = Path(__file__).resolve().parents[2] / "README.md"
+    section = readme.read_text(encoding="utf-8").split("## Reportes y rastro.yml", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    assert "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80" in section
+    assert "\x60risk_model_version\x60 1" in section
+    assert "El reporte los lleva escritos y no los lee del escaneo" in section
