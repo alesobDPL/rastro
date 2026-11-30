@@ -1,0 +1,261 @@
+import re
+import subprocess
+import sys
+from html.parser import HTMLParser
+
+import pytest
+from typer.testing import CliRunner
+
+from rastro.cli import app
+from rastro.models import ConfigSettings, LLMSettings, LLMSummary
+from rastro.report.html import render_html
+from rastro.report.view import build_view
+from tests.unit.report.scans import SENTINELS, make_column, make_scan, make_table
+
+
+class Document(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.tags = []
+        self.elements = []
+        self.stack = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.tags.append((tag, attrs))
+        if tag not in {"meta", "link", "img", "base", "br", "hr", "input"}:
+            element = (tag, attrs, [])
+            self.elements.append(element)
+            self.stack.append(element)
+
+    def handle_data(self, data):
+        for _, _, chunks in self.stack:
+            chunks.append(data)
+
+    def handle_endtag(self, tag):
+        assert self.stack.pop()[0] == tag
+
+    def texts(self, tag):
+        return ["".join(chunks).strip() for name, _, chunks in self.elements if name == tag]
+
+    @property
+    def visible(self):
+        return self.texts("body")[0]
+
+
+def render(scan):
+    return Document(render_html(build_view(scan)))
+
+
+def add_config(scan, *, stale=()):
+    scan.settings.config = ConfigSettings(
+        file_name="rastro.yml", sha256="a" * 64, marks=3, applied=2, stale=list(stale),
+    )
+    return scan
+
+
+@pytest.fixture
+def typical_scan():
+    column = make_column(
+        risk=dict(level="high", score=65, factors=[dict(code="identifiable", points=15)]),
+        recommendations=["limit"],
+    )
+    return make_scan(
+        make_table("clientes", columns=[column, make_column("dudosa", status="ambiguous")],
+                   risk=dict(level="high", score=65)),
+        make_table("pedidos_historicos", risk=dict(level="medium", score=40)),
+        make_table("registros", risk=dict(level="critical", score=84)),
+        make_table("pedidos_recientes", risk=dict(level="low", score=20)),
+        recommendations=[dict(id="limit", title="Limita el acceso", text="Revisa los permisos.")],
+    )
+
+
+def test_structure(typical_scan):
+    scan = add_config(typical_scan, stale=[dict(schema="public", table="antigua")])
+    html = render_html(build_view(scan))
+    assert html.startswith("<!DOCTYPE html>")
+    assert re.search(
+        r'<head>\s*<meta charset="utf-8">\s*'
+        r'<meta http-equiv="Content-Security-Policy" '
+        r"""content="default-src 'none'; style-src 'unsafe-inline'">\s*"""
+        r'<meta name="viewport" content="width=device-width, initial-scale=1">\s*'
+        r"<title>[^<]+</title>\s*<style>",
+        html,
+    )
+    doc = Document(html)
+    headings = [
+        "".join(chunks).strip() for tag, _, chunks in doc.elements if tag in {"h1", "h2"}
+    ]
+    assert headings == [
+        "Reporte de pedidos", "Resumen", "Tablas por riesgo", "Inventario", "Revisar",
+        "Marcadas como no personales", "Marcas obsoletas", "Cómo se calcula", "Límites",
+        "Fragmentos YAML para rastro.yml",
+    ]
+    assert doc.visible.count("Herramienta técnica de apoyo; no es asesoría legal") >= 1
+
+
+def test_typical_inventory_and_risk(typical_scan):
+    doc = render(typical_scan)
+    details = [(attrs, "".join(text)) for tag, attrs, text in doc.elements if tag == "details"]
+    assert [attrs.get("id") for attrs, _ in details if "open" in attrs] == ["t-0", "t-1"]
+    assert ["open" in attrs for attrs, _ in details if attrs.get("id", "").startswith("t-")] == [
+        True, True, False, False,
+    ]
+    for attrs, text in details:
+        if "Marcadas como no personales" in text or text.strip().startswith("Fragmento"):
+            assert "open" not in attrs
+    assert "Marcadas como no personales" in doc.texts("summary")
+    assert sum(text.startswith("Fragmento ") for text in doc.texts("summary")) == 5
+    assert len(doc.texts("pre")) == 5
+    headings = doc.texts("h3")
+    assert [name for name in headings if name.startswith("public")] == [
+        "public · registros", "public · clientes", "public · pedidos_historicos",
+        "public · pedidos_recientes",
+    ]
+    for value in ("Limita el acceso", "Revisa los permisos.", "dudosa", "name.rut",
+                  "identificable", "Columnas no personales: 0"):
+        assert value in doc.visible
+
+
+def test_no_personal_columns():
+    doc = render(make_scan(make_table(columns=[make_column(status="not_personal")])))
+    assert "No se encontraron datos personales en la muestra" in doc.texts("p")
+    assert "Columnas no personales: 1" in doc.visible
+
+
+@pytest.mark.parametrize("all_failed", [False, True])
+def test_failed_tables(all_failed):
+    failed = make_table("fallida", schema="ventas", error="SENTINEL_ERROR", columns=[])
+    doc = render(make_scan(failed) if all_failed else make_scan(failed, make_table()))
+    assert "ventas · fallida" in doc.visible
+    assert "SENTINEL_ERROR" not in doc.visible
+    assert ("Todas las tablas fallaron." in doc.visible) is all_failed
+
+
+def test_applied_and_stale_marks():
+    mark = dict(scope="table", reason="Campo de prueba", marked_by="Ada", marked_at="2026-11-30")
+    table = make_table("marcada", columns=[
+        make_column("primera", sensitive=True, dismissal=mark),
+        make_column("segunda", dismissal=mark),
+    ])
+    doc = render(add_config(make_scan(table), stale=[
+        dict(schema="archivo", table="antigua", column="desconocida"),
+    ]))
+    for value in ("Campo de prueba", "Ada", "2026-11-30", "las reglas la consideraban sensible",
+                  "todas (2)", "rastro.yml", "Aplicadas", "antigua", "desconocida"):
+        assert value in doc.visible
+    assert sum("Campo de prueba" in row for row in doc.texts("tr")) == 1
+
+
+def test_config_without_stale_marks():
+    doc = render(add_config(make_scan(make_table())))
+    assert "Marcas obsoletas" not in doc.texts("h2")
+    assert "Aplicadas" in doc.visible
+
+
+def test_without_ai():
+    doc = render(make_scan(make_table()))
+    assert "Costo en USD" not in doc.visible
+    assert "Modelo de IA" not in doc.visible
+    assert "Marcas obsoletas" not in doc.visible
+
+
+def test_with_ai():
+    scan = make_scan(make_table())
+    scan.settings.layers.append("llm")
+    scan.settings.llm = LLMSettings(
+        provider="openai", model="modelo-ficticio", effort="low", max_usd=1,
+        max_columns=1, prompt_version="v1", prices_verified_at="2026-11-30", dry_run=False,
+    )
+    scan.summary.llm = LLMSummary(
+        candidate_columns=1, sent_columns=1, calls=1, failed_calls=0, invalid_items=0,
+        upgraded_columns=0, skipped_budget=0, skipped_limit=0, input_tokens=1,
+        cached_input_tokens=0, output_tokens=1, reasoning_tokens=0, cost_usd=0,
+        stopped_by_budget=False, duration_s=1,
+    )
+    doc = render(scan)
+    assert "modelo-ficticio" in doc.visible
+    assert dict(zip(doc.texts("dt"), doc.texts("dd"), strict=True))["Costo en USD"] == "0.0"
+
+
+def test_scan_text_is_inert_and_private_values_are_omitted():
+    payload = (
+        '<script>alert(1)</script> "><img src=x onerror=alert(1)> </style><style>*{} '
+        '{{ 7*7 }} {% raw %} ![x](https://ejemplo.invalid/p.png) '
+        '[a](javascript:alert(1)) | ` \\ \n\t\u202e'
+    )
+    schema, table, column, reason, marked_by, rule = (
+        f"{kind}: {payload}" for kind in ("schema", "table", "column", "reason", "by", "rule")
+    )
+    active = make_column(column)
+    active.findings[0].rule_id = rule
+    marked = make_column(dismissal=dict(scope="column", reason=reason, marked_by=marked_by))
+    scan = make_scan(make_table(table, schema=schema, columns=[active, marked],
+                                risk=dict(score=65, level="high")))
+    scan.source.database = "base: " + payload
+    html = render_html(build_view(scan))
+    doc = Document(html)
+    assert scan.source.database in doc.texts("title")[0]
+    for value in (schema, table, column, reason, marked_by, rule):
+        assert value in doc.visible
+    assert "{{ 7*7 }}" in doc.visible and not re.search(r"\b49\b", doc.visible)
+    forbidden = re.compile(r"url\(|@import|https?://|//", re.IGNORECASE)
+    assert len(doc.texts("style")) == 1
+    assert not forbidden.search(doc.texts("style")[0])
+    for tag, attrs in doc.tags:
+        assert tag not in {"script", "img", "iframe", "link", "object", "base"}
+        for key, value in attrs.items():
+            assert not key.startswith("on") and key != "src"
+            if key in {"href", "id"}:
+                assert re.fullmatch(r"#t-\d+" if key == "href" else r"t-\d+", value)
+            assert not forbidden.search(value or "")
+            assert not any(part in (value or "") for part in (
+                "{{", "{%", "alert(1)", "`", "\\", "\n", "\t", "\u202e",
+            ))
+    assert all(sentinel not in html for sentinel in SENTINELS)
+
+
+def test_design_tokens_and_badges(typical_scan):
+    doc = render(typical_scan)
+    css, = doc.texts("style")
+    for color in ("1f2328", "ffffff", "f6f8fa", "d0d7de", "b42318", "c4320a",
+                  "9a6700", "1a7f37", "6e7781"):
+        assert re.search(rf"--[a-z-]+:\s*#{color}\b", css)
+    assert "@media print" in css
+    assert "@media (max-width: 480px)" in css
+    assert "position: sticky" in css and "overflow-x: auto" in css
+    badges = ["".join(text).strip() for _, attrs, text in doc.elements
+              if "badge" in attrs.get("class", "").split()]
+    assert badges and all(badges)
+    assert {"crítico", "alto", "medio", "bajo", "ambiguo"} <= set(badges)
+
+
+@pytest.fixture
+def scan_file(tmp_path, typical_scan):
+    path = tmp_path / "escaneo.json"
+    path.write_text(typical_scan.model_dump_json(by_alias=True), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("fmt", ["md", "csv"])
+def test_cli_loads_neither_html_renderer_nor_jinja_for_other_formats(scan_file, fmt):
+    code = """
+import sys
+from typer.testing import CliRunner
+from rastro.cli import app
+
+result = CliRunner().invoke(app, ["report", sys.argv[1], "-f", sys.argv[2]])
+assert result.exit_code == 0, (result.output, result.exception)
+assert "jinja2" not in sys.modules
+assert "rastro.report.html" not in sys.modules
+"""
+    result = subprocess.run([sys.executable, "-c", code, str(scan_file), fmt],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_cli_html(scan_file):
+    result = CliRunner().invoke(app, ["report", str(scan_file), "-f", "html"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout_bytes.startswith(b"<!DOCTYPE html>")
