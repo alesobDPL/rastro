@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1, E8 y F2 (capa IA) terminadas y en `main` (F2: merge `5416ea6` y push, 2026-11-30; 624 pruebas OK con la BD, ruff limpio). F3 (reportes) en implementación: spec y plan **Aprobados** (2026-11-30).
 - **Funcionalidad activa:** F3 Reportes HTML, Markdown y CSV con puntaje de riesgo y marcas en `rastro.yml`. Spec: [2026-11-30-reportes-design.md](superpowers/specs/2026-11-30-reportes-design.md). Plan: [2026-11-30-reportes.md](superpowers/plans/2026-11-30-reportes.md). Rama `feat/reportes`.
-- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 (T5 HTML, T6 riesgo en el escaneo), lote 3 (T7) y la demo D1 siguen.
+- **Lote en curso:** lote 0 integrado (E18 en `feat/reportes`, 667 pruebas OK, ruff limpio); lote 1 integrado completo: E19, E20 y E21 en `feat/reportes` (747 pruebas OK con la BD, ruff limpio); lote 2 (E22 HTML, E23 riesgo en el escaneo) entregado y auditado, cada uno con un ajuste de una prueba existente fuera de su alcance; lote 3 (T7) y la demo D1 siguen.
 - **Último avance:** E18 aceptado por el propietario e integrado (2026-11-30); los hallazgos menores quedan para una etapa de corrección, en `docs/privado/fases-y-pruebas/f3-correcciones-pendientes.md`. Redactados los encargos E19, E20 y E21.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** el propietario aprueba el lanzamiento del lote 2 (E22 T5 HTML, E23 T6 riesgo en el escaneo; encargos `listo`, en paralelo, sin archivos comunes). Los menores van a `f3-correcciones-pendientes.md` (C5, C6). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** el propietario decide devolver E22 y E23 en ronda 1 (E22: ajustar `test_command.py::test_unexpected_error`, que esperaba el fallo del esqueleto; E23: `test_scan_e2e.py::test_privacy_no_raw_values`, falso positivo `leve` ⊂ `level`). Los menores van a `f3-correcciones-pendientes.md` (C5, C6). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -35,8 +35,8 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E19 marcas de `rastro.yml` en el escaneo (F3 T2) | 1 · F3 | integrado | — |
 | E20 riesgo y recomendaciones (F3 T3) | 1 · F3 | integrado | — |
 | E21 vista, Markdown, CSV y `rastro report` (F3 T4) | 1 · F3 | integrado | — |
-| E22 reporte HTML (F3 T5) | 2 · F3 | listo | propietario: aprobar lanzamiento |
-| E23 riesgo en el escaneo (F3 T6) | 2 · F3 | listo | propietario: aprobar lanzamiento |
+| E22 reporte HTML (F3 T5) | 2 · F3 | entregado y auditado (ronda 0) | propietario: decidir ronda 1 (test_unexpected_error) |
+| E23 riesgo en el escaneo (F3 T6) | 2 · F3 | entregado y auditado (ronda 0) | propietario: decidir ronda 1 (test_privacy_no_raw_values) |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
