@@ -86,9 +86,16 @@ def test_write_error(scan_file, monkeypatch):
     assert result.exit_code == 1 and result.stderr == WRITE_ERROR + "\n"
 
 
-def test_unexpected_error(scan_file):
+def test_unexpected_error(scan_file, monkeypatch):
+    def broken_renderer(view):
+        raise RuntimeError("SENTINEL_BOOM")
+
+    monkeypatch.setattr("rastro.report.html.render_html", broken_renderer)
     result = RUNNER.invoke(app, ["report", str(scan_file)])
-    assert result.exit_code == 1 and result.stderr == UNEXPECTED + "\n"
+    assert result.exit_code == 1
+    assert "SENTINEL_BOOM" not in result.stdout
+    assert "SENTINEL_BOOM" not in result.stderr
+    assert result.stderr == UNEXPECTED + "\n"
 
 
 def test_help():
