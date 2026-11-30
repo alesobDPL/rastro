@@ -179,12 +179,15 @@ class ConfigView:
     stale: tuple[Stale, ...]
 
 
+# Cortes de risk_model_version 1.
+_THRESHOLDS_TEXT = "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80"
+
+
 @dataclass(frozen=True)
 class Calculation:
     factors: tuple[Factor, ...]
-    thresholds: str
     model_version: str | None
-    thresholds_text: str = "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80"
+    thresholds_text: str = _THRESHOLDS_TEXT
 
 
 LEVELS = (RiskLevel.CRITICAL, RiskLevel.HIGH, RiskLevel.MEDIUM, RiskLevel.LOW)
@@ -412,7 +415,7 @@ def _dismissals(table: Table, whole_mark: Dismissal | None) -> tuple[Dismissed, 
         ),)
     return tuple(
         _dismissed_row(table, c.name, c.dismissal, c.sensitive, 1)
-        for c in table.columns if c.dismissal and c.dismissal.scope == "column"
+        for c in table.columns if c.dismissal is not None
     )
 
 
@@ -608,8 +611,7 @@ def build_view(scan: Scan) -> ReportView:
         ConfigView(config.file_name, config.marks, config.applied, tuple(
             Stale(mark.schema_name, mark.table, mark.column) for mark in config.stale
         )) if config else None,
-        Calculation(tuple(factors), "bajo menos de 35, medio de 35, alto de 60, crítico de 80",
-                    settings.risk_model_version),
+        Calculation(tuple(factors), settings.risk_model_version),
         (
             "El reporte resume la detección automática sobre una muestra de las primeras filas.",
             "La IA solo puede elevar la clasificación. "

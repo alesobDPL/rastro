@@ -11,6 +11,7 @@ from rastro.models import ConfigSettings, LLMSettings, LLMSummary
 from rastro.report.html import render_html
 from rastro.report.view import build_view
 from tests.unit.report.scans import SENTINELS, make_column, make_scan, make_table
+from tests.unit.report.test_view import mixed_scan as mixed_scan
 
 
 class Document(HTMLParser):
@@ -196,15 +197,14 @@ def test_scan_text_is_inert_and_private_values_are_omitted():
         f"{kind}: {payload}" for kind in ("schema", "table", "column", "reason", "rule")
     )
     marked_by = 'by: <script>alert(1)</script> "><img src=x onerror=alert(1)> {{ 7*7 }}\n\t\u202e'
-    active = make_column(column, recommendations=["safe-id", payload])
+    active = make_column(column, recommendations=["safe-id"])
     active.findings[0].rule_id = rule
     marked = make_column(dismissal=dict(scope="column", reason=reason, marked_by=marked_by))
     scan = make_scan(
         make_table(table, schema=schema, columns=[active, marked],
                    risk=dict(score=65, level="high")),
         recommendations=[
-            dict(id="safe-id", title="Medida segura", text="Texto de la medida."),
-            dict(id=payload, title="Título hostil", text="Texto hostil"),
+            dict(id="safe-id", title="Título " + payload, text="Texto " + payload),
         ],
     )
     scan.source.database = "base: " + payload
@@ -213,6 +213,7 @@ def test_scan_text_is_inert_and_private_values_are_omitted():
     assert scan.source.database in doc.texts("title")[0]
     for value in (schema, table, column, reason, marked_by, rule):
         assert value in doc.visible
+    assert "Título " + payload in doc.visible and "Texto " + payload in doc.visible
     assert "{{ 7*7 }}" in doc.visible and not re.search(r"\b49\b", doc.visible)
     forbidden = re.compile(r"url\(|@import|https?://|//", re.IGNORECASE)
     assert len(doc.texts("style")) == 1
@@ -320,12 +321,14 @@ def test_summary_priorities_and_navigation():
 def test_thresholds_and_start_time():
     from dataclasses import replace
 
+    from rastro.report.markdown import render_markdown
+
     view = build_view(make_scan())
-    view = replace(view, calculation=replace(view.calculation, thresholds="SOLO_MARKDOWN"))
+    view = replace(view, calculation=replace(view.calculation, thresholds_text="OTROS_CORTES"))
     doc = Document(render_html(view))
-    assert "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80" in doc.visible
     assert re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", doc.visible)
-    assert "SOLO_MARKDOWN" not in doc.visible
+    assert "Cortes de nivel: OTROS_CORTES" in doc.visible
+    assert r"OTROS\_CORTES" in render_markdown(view)
 
 
 
@@ -338,3 +341,14 @@ def test_review_folds_above_ten_rows():
     assert "open" not in details["revisar"]
     assert "open" not in details["marcadas"]
     assert "Revisar (11)" in doc.texts("summary")
+
+
+def test_mixed_marks_are_listed_in_html(mixed_scan):
+    doc = render(add_config(mixed_scan))
+    sections = {
+        attrs.get("id"): "".join(chunks) for tag, attrs, chunks in doc.elements
+        if tag in {"section", "details"} and attrs.get("id")
+    }
+    for name in ("rut_x", "diag_x", "otra_x"):
+        assert name in sections["marcadas"]
+        assert name not in sections["inventario"]

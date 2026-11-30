@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError, fields
+from datetime import date
 
 import pytest
 import yaml
@@ -104,7 +105,7 @@ def test_html_projection():
     view = build_view(scan)
     assert view.header.started_at_text == "2026-12-01 00:15 UTC"
     assert view.calculation.thresholds_text == "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80"
-    assert view.calculation.thresholds == "bajo menos de 35, medio de 35, alto de 60, crítico de 80"
+    assert not hasattr(view.calculation, "thresholds")
     assert view.verdict.level == "critical"
     assert (view.verdict.table_count, view.verdict.column_count) == (7, 7)
     assert (view.verdict.personal_table_count, view.verdict.schema_count) == (8, 2)
@@ -127,3 +128,48 @@ def test_html_verdict_without_personal_columns():
     assert build_view(make_scan(make_table(columns=[
         make_column(status="ambiguous"),
     ]))).verdict is None
+
+
+@pytest.fixture
+def mixed_scan():
+    return make_scan(make_table("t", schema="s", columns=[
+        make_column("rut_x", dismissal=dict(scope="column", reason="columna")),
+        make_column("diag_x", sensitive=True, dismissal=dict(
+            scope="table", reason="diagnóstico", marked_by="Ada", marked_at="2026-11-30",
+        )),
+        make_column("otra_x", dismissal=dict(scope="table", reason="otra")),
+    ]))
+
+
+def test_mixed_dismissals(mixed_scan):
+    from rastro.report.view import build_view
+
+    view = build_view(mixed_scan)
+    assert view.marked_count == 3
+    assert {row.column: row.warning for row in view.dismissed} == {
+        "rut_x": None, "diag_x": "las reglas la consideraban sensible", "otra_x": None,
+    }
+    diag = next(row for row in view.dismissed if row.column == "diag_x")
+    assert (diag.reason, diag.marked_by, diag.marked_at) == (
+        "diagnóstico", "Ada", date(2026, 11, 30),
+    )
+    for name in ("rut_x", "diag_x", "otra_x"):
+        assert name not in repr((view.inventory, view.review, view.risk_tables))
+
+
+@pytest.mark.parametrize("scopes", [
+    ("column", "column"), ("table", "table"), ("column", "table"), ("table", None),
+])
+def test_dismissed_counts_cover_scan(scopes):
+    from rastro.report.view import build_view
+
+    columns = [
+        make_column(str(index), dismissal=dict(scope=scope, reason="demo") if scope else None)
+        for index, scope in enumerate(scopes)
+    ]
+    view = build_view(make_scan(make_table(columns=columns)))
+    assert sum(row.column_count for row in view.dismissed) == sum(
+        column.dismissal is not None for column in columns
+    )
+    if scopes == ("table", "table"):
+        assert [row.column for row in view.dismissed] == ["todas (2)"]

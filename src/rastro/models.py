@@ -168,10 +168,10 @@ class ConfigSettings(_ContractModel):
 
 
 class RiskCounts(_ContractModel):
-    critical: int = 0
-    high: int = 0
-    medium: int = 0
-    low: int = 0
+    critical: int = Field(default=0, ge=0)
+    high: int = Field(default=0, ge=0)
+    medium: int = Field(default=0, ge=0)
+    low: int = Field(default=0, ge=0)
 
 
 class RiskSummary(_ContractModel):
@@ -180,7 +180,7 @@ class RiskSummary(_ContractModel):
 
 
 class Recommendation(_ContractModel):
-    id: str
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     title: str
     text: str
 
@@ -200,6 +200,13 @@ class Column(_ContractModel):
     dismissal: Dismissal | None = None
     risk: ColumnRisk | None = None
     recommendations: list[str] = Field(default_factory=list)
+
+
+    @model_validator(mode="after")
+    def validate_dismissal(self) -> Column:
+        if self.dismissal is not None and (self.risk is not None or self.recommendations):
+            raise ValueError("Una columna marcada no puede tener riesgo ni recomendaciones.")
+        return self
 
 
 class Table(_ContractModel):
@@ -269,7 +276,7 @@ class Summary(_ContractModel):
     ambiguous: int
     failed_tables: int
     llm: LLMSummary | None = None
-    dismissed: int = 0
+    dismissed: int = Field(default=0, ge=0)
     risk: RiskSummary = Field(default_factory=RiskSummary)
 
 

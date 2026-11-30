@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Annotated, Literal, NoReturn
@@ -26,7 +27,7 @@ def _load_scan(scan_file: Path) -> Scan:
 
     try:
         data = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeError):
+    except (json.JSONDecodeError, RecursionError, UnicodeError):
         _exit(_INVALID_JSON, 2)
 
     version = data.get("schema_version") if isinstance(data, dict) else None
@@ -56,8 +57,16 @@ def report(
     """Genera un reporte a partir de un escaneo."""
     try:
         if output is not None:
+            if output.resolve() == scan_file.resolve() or (
+                output.exists() and scan_file.exists() and os.path.samefile(output, scan_file)
+            ):
+                _exit("El archivo de salida no puede ser el del escaneo.", 2)
             if not output.parent.is_dir():
-                _exit("La carpeta del archivo de salida no existe. Créala antes de escanear.", 2)
+                _exit(
+                    "La carpeta del archivo de salida no existe. "
+                    "Créala antes de generar el reporte.",
+                    2,
+                )
             if output.is_dir():
                 _exit("La ruta de salida es una carpeta; indica un archivo.", 2)
 

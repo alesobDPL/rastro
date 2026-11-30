@@ -140,7 +140,7 @@ def render_markdown(view: ReportView) -> str:
         sections.append(f"Versión del modelo de riesgo: {_escape(calculation.model_version)}.")
     sections.extend([
         _table(("Factor", "Puntos"), ((label(f.code), f.points) for f in calculation.factors)),
-        _escape(calculation.thresholds),
+        _escape(calculation.thresholds_text),
         "## Límites",
         *map(_escape, view.limits),
         "## Fragmentos YAML",

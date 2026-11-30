@@ -80,6 +80,9 @@ crítico (80–100). El reporte explica los puntajes por factor en el inventario
 y muestra cómo se calcula el riesgo. Los pesos están en
 [risk.yml](src/rastro/risk/risk.yml).
 
+Los cortes de nivel del reporte (bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80)
+corresponden a `risk_model_version` 1. El reporte los lleva escritos y no los lee del escaneo.
+
 Usa [rastro.example.yml](rastro.example.yml) como punto de partida para marcar
 falsos positivos. Cada marca se aplica a una columna o a toda una tabla si
 omites `column`. Los nombres de esquema, tabla y columna deben coincidir
