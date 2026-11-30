@@ -12,6 +12,7 @@ from rastro.llm.client import LLMCallError
 from rastro.llm.layer import BudgetExceeded, LLMOptions
 from rastro.llm.openai_client import MissingExtra, MissingKey, make_openai_client
 from rastro.llm.prompt import SYSTEM_PROMPT
+from rastro.report.command import report
 from rastro.scanner import ScanRequest, run_scan
 
 try:
@@ -43,6 +44,7 @@ class _ScanCommand(TyperCommand):
 
 
 app = typer.Typer(pretty_exceptions_enable=False)
+app.command()(report)
 
 
 @app.callback()

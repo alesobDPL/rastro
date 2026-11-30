@@ -4,9 +4,9 @@ import json
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Category(StrEnum):
@@ -97,6 +97,94 @@ class LLMReview(_ContractModel):
     reason: LLMReason | None
 
 
+class RiskLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class RiskFactor(StrEnum):
+    SENSITIVITY_LOW = "sensitivity_low"
+    SENSITIVITY_MEDIUM = "sensitivity_medium"
+    SENSITIVITY_HIGH = "sensitivity_high"
+    MINORS = "minors"
+    IDENTIFIABLE = "identifiable"
+    VOLUME_1K = "volume_1k"
+    VOLUME_100K = "volume_100k"
+
+
+class FactorPoints(_ContractModel):
+    code: RiskFactor
+    points: int = Field(ge=0)
+
+
+class ColumnRisk(_ContractModel):
+    score: int = Field(ge=0, le=100)
+    level: RiskLevel
+    factors: list[FactorPoints]
+
+
+class TableRisk(_ContractModel):
+    score: int = Field(ge=0, le=100)
+    level: RiskLevel
+
+
+class DismissalScope(StrEnum):
+    COLUMN = "column"
+    TABLE = "table"
+
+
+def _nonblank_reason(value: str) -> str:
+    if not value.strip():
+        raise ValueError("El motivo no puede contener solo espacios.")
+    return value
+
+
+_MarkReason = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_nonblank_reason)]
+
+
+class Dismissal(_ContractModel):
+    scope: DismissalScope
+    reason: _MarkReason
+    marked_by: str | None = None
+    marked_at: date | None = None
+
+
+class StaleMark(_ContractModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    schema_name: str = Field(alias="schema")
+    table: str
+    column: str | None = None
+
+
+class ConfigSettings(_ContractModel):
+    file_name: str = Field(pattern=r"^[^/\\]*$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    marks: int
+    applied: int
+    stale: list[StaleMark]
+
+
+class RiskCounts(_ContractModel):
+    critical: int = 0
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+
+
+class RiskSummary(_ContractModel):
+    columns: RiskCounts = Field(default_factory=RiskCounts)
+    tables: RiskCounts = Field(default_factory=RiskCounts)
+
+
+class Recommendation(_ContractModel):
+    id: str
+    title: str
+    text: str
+
+
 class Column(_ContractModel):
     name: str
     data_type: str
@@ -109,6 +197,9 @@ class Column(_ContractModel):
     findings: list[Finding]
     suppressed: list[Suppression] = []
     llm_review: LLMReview | None = None
+    dismissal: Dismissal | None = None
+    risk: ColumnRisk | None = None
+    recommendations: list[str] = Field(default_factory=list)
 
 
 class Table(_ContractModel):
@@ -120,6 +211,7 @@ class Table(_ContractModel):
     sampled_rows: int
     error: str | None
     columns: list[Column]
+    risk: TableRisk | None = None
 
 
 class Source(_ContractModel):
@@ -147,6 +239,8 @@ class Settings(_ContractModel):
     excluded_tables: list[str]
     layers: list[Literal["name", "pattern", "llm"]]
     llm: LLMSettings | None = None
+    config: ConfigSettings | None = None
+    risk_model_version: str | None = None
 
 
 class LLMSummary(_ContractModel):
@@ -175,10 +269,12 @@ class Summary(_ContractModel):
     ambiguous: int
     failed_tables: int
     llm: LLMSummary | None = None
+    dismissed: int = 0
+    risk: RiskSummary = Field(default_factory=RiskSummary)
 
 
 class Scan(_ContractModel):
-    schema_version: Literal["2"] = Field(default="2", json_schema_extra={"type": "string"})
+    schema_version: Literal["3"] = Field(default="3", json_schema_extra={"type": "string"})
     rastro_version: str
     started_at: datetime
     finished_at: datetime
@@ -186,6 +282,18 @@ class Scan(_ContractModel):
     settings: Settings
     summary: Summary
     tables: list[Table]
+    recommendations: list[Recommendation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_recommendations(self) -> Scan:
+        catalog = {recommendation.id for recommendation in self.recommendations}
+        if len(catalog) != len(self.recommendations):
+            raise ValueError("El catálogo de recomendaciones contiene ids duplicados.")
+        for table in self.tables:
+            for column in table.columns:
+                if not catalog.issuperset(column.recommendations):
+                    raise ValueError("Una recomendación de columna no existe en el catálogo.")
+        return self
 
     @field_validator("started_at", "finished_at")
     @classmethod
@@ -209,4 +317,4 @@ def export_json_schema(path: Path) -> None:
 
 
 if __name__ == "__main__":
-    export_json_schema(Path("schemas/scan-v2.schema.json"))
+    export_json_schema(Path("schemas/scan-v3.schema.json"))
