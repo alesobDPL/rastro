@@ -28,6 +28,7 @@ class ReportRows(HTMLParser):
         self.rows = defaultdict(list)
         self.section = self.table = ""
         self.capture = None
+        self.in_summary = False
         self.row = None
         self.fragments = []
         self.feed(text)
@@ -36,9 +37,10 @@ class ReportRows(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "tr":
             self.row = []
-        if tag in {"h2", "h3", "th", "td"} or (
-            tag == "summary" and "literal" in (dict(attrs).get("class") or "").split()
-        ):
+        if tag == "summary":
+            self.in_summary = True
+        classes = (dict(attrs).get("class") or "").split()
+        if tag in {"h2", "th", "td"} or (tag == "h4" and self.in_summary and "literal" in classes):
             self.capture = tag
             self.fragments = []
 
@@ -47,12 +49,14 @@ class ReportRows(HTMLParser):
             self.fragments.append(data)
 
     def handle_endtag(self, tag):
+        if tag == "summary":
+            self.in_summary = False
         if tag == self.capture:
             value = "".join(self.fragments).strip()
             self.capture = None
             if tag == "h2":
                 self.section, self.table = value, ""
-            elif tag == "summary" or (tag == "h3" and self.section == "Tablas por riesgo"):
+            elif tag == "h4":
                 if " · " in value:
                     self.table = value
             elif tag in {"th", "td"} and self.row is not None:

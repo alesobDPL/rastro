@@ -88,9 +88,8 @@ def test_structure(typical_scan):
         "".join(chunks).strip() for tag, _, chunks in doc.elements if tag in {"h1", "h2"}
     ]
     assert headings == [
-        "Reporte de pedidos", "Resumen", "Tablas por riesgo", "Inventario", "Revisar",
-        "Marcadas como no personales", "Marcas obsoletas", "Cómo se calcula", "Límites",
-        "Fragmentos YAML para rastro.yml",
+        "Reporte de pedidos", "Resumen", "Tablas por riesgo", "Recomendaciones", "Inventario",
+        "Revisar", "Marcadas como no personales", "Marcas obsoletas", "Cómo se calcula", "Límites",
     ]
     assert doc.visible.count("Herramienta técnica de apoyo; no es asesoría legal") >= 1
 
@@ -98,21 +97,24 @@ def test_structure(typical_scan):
 def test_typical_inventory_and_risk(typical_scan):
     doc = render(typical_scan)
     details = [(attrs, "".join(text)) for tag, attrs, text in doc.elements if tag == "details"]
-    assert [attrs.get("id") for attrs, _ in details if "open" in attrs] == ["t-0", "t-1"]
-    assert ["open" in attrs for attrs, _ in details if attrs.get("id", "").startswith("t-")] == [
-        True, True, False, False,
+    assert {attrs["id"] for attrs, _ in details if "open" in attrs} == {
+        "nivel-critical", "nivel-high", "revisar",
+    }
+    assert sum(attrs.get("id", "").startswith("t-") for attrs, _ in details) == 4
+    assert [value for value in doc.texts("summary") if value.startswith("Fragmentos")] == [
+        "Fragmentos para rastro.yml (1)", "Fragmentos para rastro.yml (2)",
+        "Fragmentos para rastro.yml (1)", "Fragmentos para rastro.yml (1)",
     ]
-    for attrs, text in details:
-        if "Marcadas como no personales" in text or text.strip().startswith("Fragmento"):
-            assert "open" not in attrs
-    assert "Marcadas como no personales" in doc.texts("summary")
-    assert sum(text.startswith("Fragmento ") for text in doc.texts("summary")) == 5
     assert len(doc.texts("pre")) == 5
-    headings = doc.texts("h3")
-    assert [name for name in headings if name.startswith("public")] == [
+    assert doc.texts("h4") == [
         "public · registros", "public · clientes", "public · pedidos_historicos",
         "public · pedidos_recientes",
     ]
+    assert doc.visible.count("Revisa los permisos.") == 1
+    assert doc.visible.count("Limita el acceso") == 1
+    assert "rut_cliente" in doc.texts("td")
+    assert "Medidas para esta tabla" in doc.visible
+    assert "Hallazgos (2)" in doc.texts("summary")
     for value in ("Limita el acceso", "Revisa los permisos.", "dudosa", "name.rut",
                   "identificable", "Columnas no personales: 0"):
         assert value in doc.visible
@@ -121,6 +123,8 @@ def test_typical_inventory_and_risk(typical_scan):
 def test_no_personal_columns():
     doc = render(make_scan(make_table(columns=[make_column(status="not_personal")])))
     assert "No se encontraron datos personales en la muestra" in doc.texts("p")
+    assert "Qué hacer primero" not in doc.visible
+    assert not any(attrs.get("aria-hidden") == "true" for _, attrs in doc.tags)
     assert "Columnas no personales: 1" in doc.visible
 
 
@@ -151,6 +155,7 @@ def test_applied_and_stale_marks():
 def test_config_without_stale_marks():
     doc = render(add_config(make_scan(make_table())))
     assert "Marcas obsoletas" not in doc.texts("h2")
+    assert "Configuración de marcas" in doc.texts("h2")
     assert "Aplicadas" in doc.visible
 
 
@@ -158,6 +163,8 @@ def test_without_ai():
     doc = render(make_scan(make_table()))
     assert "Costo en USD" not in doc.visible
     assert "Modelo de IA" not in doc.visible
+    assert "No hay marcas aplicadas." in doc.visible
+    assert "Configuración de marcas" not in doc.texts("h2")
     assert "Marcas obsoletas" not in doc.visible
 
 
@@ -188,11 +195,17 @@ def test_scan_text_is_inert_and_private_values_are_omitted():
     schema, table, column, reason, marked_by, rule = (
         f"{kind}: {payload}" for kind in ("schema", "table", "column", "reason", "by", "rule")
     )
-    active = make_column(column)
+    active = make_column(column, recommendations=["safe-id", payload])
     active.findings[0].rule_id = rule
     marked = make_column(dismissal=dict(scope="column", reason=reason, marked_by=marked_by))
-    scan = make_scan(make_table(table, schema=schema, columns=[active, marked],
-                                risk=dict(score=65, level="high")))
+    scan = make_scan(
+        make_table(table, schema=schema, columns=[active, marked],
+                   risk=dict(score=65, level="high")),
+        recommendations=[
+            dict(id="safe-id", title="Medida segura", text="Texto de la medida."),
+            dict(id=payload, title="Título hostil", text="Texto hostil"),
+        ],
+    )
     scan.source.database = "base: " + payload
     html = render_html(build_view(scan))
     doc = Document(html)
@@ -208,11 +221,21 @@ def test_scan_text_is_inert_and_private_values_are_omitted():
         for key, value in attrs.items():
             assert not key.startswith("on") and key != "src"
             if key in {"href", "id"}:
-                assert re.fullmatch(r"#t-\d+" if key == "href" else r"t-\d+", value)
+                prefix = "#" if key == "href" else ""
+                assert re.fullmatch(prefix + (
+                    r"(?:t-\d+|nivel-(?:critical|high|medium|low)|resumen|riesgo|"
+                    r"rec-safe-id|recomendaciones|inventario|revisar|marcadas|calculo|limites)"
+                ), value)
+            if key == "style":
+                assert re.fullmatch(r"flex:\d+|width:\d+%", value)
             assert not forbidden.search(value or "")
             assert not any(part in (value or "") for part in (
                 "{{", "{%", "alert(1)", "`", "\\", "\n", "\t", "\u202e",
             ))
+    assert ("article", {"class": "recommendation", "id": "rec-safe-id"}) in doc.tags
+    assert any(attrs.get("href") == "#rec-safe-id" for _, attrs in doc.tags)
+    assert any(attrs.get("style") == "width:65%" for _, attrs in doc.tags)
+    assert any(attrs.get("style") == "flex:1" for _, attrs in doc.tags)
     assert all(sentinel not in html for sentinel in SENTINELS)
 
 
@@ -220,11 +243,16 @@ def test_design_tokens_and_badges(typical_scan):
     doc = render(typical_scan)
     css, = doc.texts("style")
     for color in ("1f2328", "ffffff", "f6f8fa", "d0d7de", "b42318", "c4320a",
-                  "9a6700", "1a7f37", "6e7781"):
+                  "9a6700", "1a7f37", "6e7781", "57606a", "0b4f8a", "fef3f2",
+                  "fff4ed", "fff8c5", "8a5a00", "dafbe1", "116329"):
         assert re.search(rf"--[a-z-]+:\s*#{color}\b", css)
-    assert "@media print" in css
-    assert "@media (max-width: 480px)" in css
-    assert "position: sticky" in css and "overflow-x: auto" in css
+    _, print_css = css.split("@media print")
+    assert "details::details-content" in print_css and "content-visibility: visible" in print_css
+    assert ":not(summary)" in print_css and "display: block" in print_css
+    assert re.search(r"\.toc, \.distribution, \.yaml\s*\{\s*display: none", print_css)
+    assert "@media (max-width: 640px)" in css
+    assert "@media (max-width: 1024px)" in css
+    assert "position: sticky" in css and "overflow-wrap: anywhere" in css
     badges = ["".join(text).strip() for _, attrs, text in doc.elements
               if "badge" in attrs.get("class", "").split()]
     assert badges and all(badges)
@@ -259,3 +287,53 @@ def test_cli_html(scan_file):
     result = CliRunner().invoke(app, ["report", str(scan_file), "-f", "html"])
     assert result.exit_code == 0, result.output
     assert result.stdout_bytes.startswith(b"<!DOCTYPE html>")
+
+
+def test_summary_priorities_and_navigation():
+    risk = dict(level="high", score=65)
+    tables = [
+        make_table(f"tabla_{i}", columns=[make_column(risk=risk | {"factors": []})], risk=risk)
+        for i in range(8)
+    ]
+    tables.append(make_table("incierta", columns=[make_column(status="ambiguous")]))
+    doc = render(make_scan(*tables))
+    assert "8 tablas y 8 columnas en nivel alto" in doc.visible
+    assert [name for name in ("Personales", "Sensibles", "Ambiguas", "Marcadas")
+            if name in doc.texts("dt")] == ["Personales", "Sensibles", "Ambiguas", "Marcadas"]
+    assert "NivelTablasColumnas" in doc.texts("tr")
+    assert sum(attrs.get("aria-hidden") == "true" for _, attrs in doc.tags) == 2
+    assert "Qué hacer primero" in doc.texts("h3")
+    priority, = doc.texts("ol")
+    assert "y 2 más" in priority
+    assert all(f"tabla_{i}" in priority for i in range(6))
+    assert "tabla_6" not in priority and "tabla_7" not in priority
+    assert "Sin puntaje" in doc.texts("h3")
+    assert "Esquema public" in doc.texts("h3")
+    assert ("nav", {"class": "toc", "aria-label": "Índice"}) in doc.tags
+    assert [attrs["href"] for tag, attrs in doc.tags if tag == "a"][:8] == [
+        "#resumen", "#riesgo", "#recomendaciones", "#inventario",
+        "#revisar", "#marcadas", "#calculo", "#limites",
+    ]
+
+
+def test_thresholds_and_start_time():
+    from dataclasses import replace
+
+    view = build_view(make_scan())
+    view = replace(view, calculation=replace(view.calculation, thresholds="SOLO_MARKDOWN"))
+    doc = Document(render_html(view))
+    assert "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80" in doc.visible
+    assert re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", doc.visible)
+    assert "SOLO_MARKDOWN" not in doc.visible
+
+
+
+def test_review_folds_above_ten_rows():
+    scan = make_scan(make_table(columns=[
+        make_column(f"ambigua_{i}", status="ambiguous") for i in range(11)
+    ]))
+    doc = render(scan)
+    details = {attrs.get("id"): attrs for tag, attrs in doc.tags if tag == "details"}
+    assert "open" not in details["revisar"]
+    assert "open" not in details["marcadas"]
+    assert "Revisar (11)" in doc.texts("summary")

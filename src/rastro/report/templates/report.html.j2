@@ -1,11 +1,20 @@
-{%- macro badge(level) -%}
-<span class="badge{% if level == 'critical' %} critical{% elif level == 'high' %} high{% elif level == 'medium' %} medium{% elif level == 'low' %} low{% elif level == 'ambiguous' %} ambiguous{% endif %}">{{ level | label }}</span>
+{% macro badge(level) -%}
+  <span class="badge {% if level == 'critical' %}critical{% elif level == 'high' %}high{% elif level == 'medium' %}medium{% elif level == 'low' %}low{% elif level == 'ambiguous' %}ambiguous{% endif %}">{{ level | label }}</span>
 {%- endmacro -%}
-{%- macro risk_score(risk) -%}
-  {% if risk %}{{ badge(risk.level) }} {{ risk.score }}{% else %}—{% endif %}
+{% macro risk_score(risk) -%}
+  {% if risk %}
+    {{ badge(risk.level) }} {{ risk.score }}
+    <span class="meter"><span class="{% if risk.level == 'critical' %}critical{% elif risk.level == 'high' %}high{% elif risk.level == 'medium' %}medium{% elif risk.level == 'low' %}low{% elif risk.level == 'ambiguous' %}ambiguous{% endif %}" style="width:{{ risk.meter_width }}%"></span></span>
+  {% else %}—{% endif %}
 {%- endmacro -%}
-{%- macro table_head(headers) -%}
-<thead><tr>{% for heading in headers %}<th scope="col">{{ heading }}</th>{% endfor %}</tr></thead>
+{% macro table_head(labels) -%}
+  <thead><tr>{% for text in labels %}<th scope="col">{{ text }}</th>{% endfor %}</tr></thead>
+{%- endmacro -%}
+{% macro chip(link) -%}
+  <a class="chip literal" href="{{ link.href }}">{{ link.text }}</a>
+{%- endmacro -%}
+{% macro level_counts(levels) -%}
+  {% for level, count in levels %}{{ badge(level) }} {{ count }} {% endfor %}
 {%- endmacro -%}
 <!DOCTYPE html>
 <html lang="es">
@@ -25,286 +34,425 @@
       --medium: #9a6700;
       --low: #1a7f37;
       --ambiguous: #6e7781;
+      --text-muted: #57606a;
+      --accent: #0b4f8a;
+      --critical-tint: #fef3f2;
+      --high-tint: #fff4ed;
+      --medium-tint: #fff8c5;
+      --medium-ink: #8a5a00;
+      --low-tint: #dafbe1;
+      --low-ink: #116329;
+      --ambiguous-ink: #57606a;
     }
     * { box-sizing: border-box; }
     body {
-      max-width: 1200px;
+      max-width: 1240px;
       margin: 0 auto;
-      padding: 28px;
+      padding: 24px;
       background: var(--background);
       color: var(--text);
       font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       overflow-wrap: anywhere;
     }
-    h1, h2, h3, p, ul, dl, pre { margin: 0 0 12px; }
+    .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
+    .toc { position: sticky; top: 16px; align-self: start; display: grid; gap: 4px; }
+    h1, h2, h3, h4, p, ul, ol, dl, pre { margin: 0 0 12px; }
     h1 { font-size: 28px; }
-    h2 { font-size: 20px; }
-    h3 { font-size: 16px; }
-    section { margin: 28px 0; }
-    code, pre, .column { font-family: monospace; }
-    pre, .literal { white-space: pre-wrap; }
-    pre, .notice, .metric, details {
-      border: 1px solid var(--border);
-      padding: 12px;
-    }
-    pre, .notice, .metric { background: var(--surface); }
-    .metrics, .metadata {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-      gap: 12px;
-    }
+    h2 { font-size: 24px; }
+    h3 { font-size: 20px; }
+    h4 { font-size: 16px; }
+    p { max-width: 75ch; }
+    section, main > details { margin-bottom: 32px; }
+    header { margin-bottom: 24px; }
+    a { color: var(--accent); }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .metadata, .chips { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+    .metadata { font-size: 14px; }
+    .metadata div { display: flex; flex-wrap: wrap; gap: 0 4px; }
     dt { font-weight: 600; }
     dd { margin: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .metric, .notice, pre { background: var(--surface); }
+    .metric dt, .muted, .facts, .count { color: var(--text-muted); }
+    .metric dt { font-size: 13px; }
     .metric dd { font-size: 28px; font-weight: 600; }
+    .critical { --tone: var(--critical); --tint: var(--critical-tint); }
+    .high { --tone: var(--high); --tint: var(--high-tint); }
+    .medium { --tone: var(--medium); --tint: var(--medium-tint); --ink: var(--medium-ink); }
+    .low { --tone: var(--low); --tint: var(--low-tint); --ink: var(--low-ink); }
+    .ambiguous { --tone: var(--ambiguous); --ink: var(--ambiguous-ink); }
     .badge {
       display: inline-block;
-      border: 2px solid var(--badge-color, var(--border));
+      border: 1px solid var(--tone, var(--border));
+      border-radius: 8px;
       padding: 0 8px;
-      border-radius: 12px;
-      background: var(--background);
-      color: var(--badge-color, var(--text));
-      font-size: 14px;
+      color: var(--ink, var(--tone, var(--text)));
+      background: var(--tint, var(--surface));
+      font-size: 13px;
       font-weight: 600;
+      white-space: nowrap;
     }
-    .critical { --badge-color: var(--critical); }
-    .high { --badge-color: var(--high); }
-    .medium { --badge-color: var(--medium); }
-    .low { --badge-color: var(--low); }
-    .ambiguous { --badge-color: var(--ambiguous); }
-    .table-wrap { max-width: 100%; max-height: 480px; overflow-x: auto; margin-bottom: 12px; }
-    table { width: 100%; border-spacing: 0; font-size: 14px; }
-    th, td {
-      border-bottom: 1px solid var(--border);
-      padding: 8px;
-      text-align: left;
+    .badge::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 4px;
+      background: var(--tone, var(--border));
+    }
+    .verdict, .metric, .notice, details, .recommendation, pre, .chip {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    .verdict, .card, .notice { border-left: 4px solid var(--tone, var(--border)); }
+    .verdict { margin-bottom: 12px; }
+    .verdict strong { font-size: 24px; }
+    .verdict .badge { font-size: 20px; }
+    .verdict p, .notice > :last-child { margin-bottom: 0; }
+    .notice { font-size: 14px; }
+    .chip { display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; padding-block: 4px; }
+    .priorities li { margin-bottom: 8px; }
+    .distribution-track, .meter { display: flex; overflow: hidden; border-radius: 8px; background: var(--border); }
+    .distribution {
+      display: grid;
+      grid-template-columns: 12ch minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .distribution-track { height: 12px; }
+    .meter { width: 100%; max-width: 80px; height: 8px; }
+    .distribution-track > span, .meter > span { background: var(--tone); }
+    .recommendations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .recommendation h3 { margin-bottom: 4px; }
+    table { width: 100%; border-spacing: 0; font-size: 14px; margin-bottom: 12px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+    thead th { background: var(--surface); }
+    .column, code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace; }
+    .column { min-width: 14ch; }
+    .literal, pre { white-space: pre-wrap; }
+    .fold, .card, .sub-fold { margin-bottom: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
+    summary h2, summary h4 { display: inline; margin: 0; }
+    .card-heading {
+      display: inline-grid;
+      width: calc(100% - 24px);
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: start;
+      gap: 8px;
       vertical-align: top;
     }
-    thead th { position: sticky; top: 0; background: var(--surface); }
-    .inventory table { min-width: 680px; }
-    article, details { margin-bottom: 12px; }
-    article { border-top: 1px solid var(--border); padding-top: 12px; }
-    summary { cursor: pointer; font-weight: 600; }
-    summary h2 { display: inline; }
-    .details-body { margin-top: 12px; }
-    a { color: inherit; }
-    .print-heading { display: none; }
+    .facts { font-size: 14px; font-weight: 400; }
+    .details-body { padding-top: 12px; }
+    .schema + .schema { margin-top: 24px; }
 
-    @media (max-width: 480px) {
+    @media (max-width: 1024px) {
+      @media (width < 1024px) {
+        .layout { grid-template-columns: minmax(0, 1fr); }
+        .toc { position: static; display: flex; flex-wrap: wrap; }
+        .toc .chip { min-height: 44px; }
+      }
+      .card-heading { grid-template-columns: minmax(0, 1fr) auto; }
+      .facts { grid-column: 1 / -1; }
+    }
+    @media (max-width: 640px) {
       body { padding: 12px; }
       .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .recommendations { grid-template-columns: minmax(0, 1fr); }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody, tr, td, tbody th { display: block; }
+      tr { border-bottom: 1px solid var(--border); padding: 4px 0; }
+      td, tbody th { padding: 4px; border: 0; min-width: 0; }
+      [data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font: 600 13px system-ui, sans-serif;
+        color: var(--text-muted);
+      }
     }
 
     @media print {
       body { max-width: none; padding: 0; }
-      *, thead th { background: none; }
-      nav, summary { display: none; }
+      * { background: none !important; }
+      .layout, .recommendations { display: block; }
       details::details-content { content-visibility: visible; }
-      details > *:not(summary), .print-heading { display: block; }
-      .table-wrap { max-height: none; overflow: visible; }
-      .inventory table { min-width: 0; }
-      thead th { position: static; }
-      h1, h2, h3 { break-after: avoid; }
-      tr, .notice, pre { break-inside: avoid; }
+      details > :not(summary) { display: block; }
+      .toc, .distribution, .yaml { display: none; }
+      .meter { display: none; }
+      a, .badge { color: inherit; }
+      h1, h2, h3, h4 { break-after: avoid; }
+      tr, .card, .recommendation { break-inside: avoid; }
     }
   </style>
 </head>
 <body>
+  {% set header = view.header %}
   <header>
-    {% set header = view.header %}
     <h1>Reporte de {{ header.database }}</h1>
     <dl class="metadata">
       <div><dt>Motor</dt><dd>{{ header.engine }}</dd></div>
-      <div><dt>Fecha de inicio</dt><dd>{{ header.started_at.isoformat() }}</dd></div>
+      <div><dt>Fecha de inicio</dt><dd>{{ header.started_at_text }}</dd></div>
       <div><dt>Versión de Rastro</dt><dd>{{ header.rastro_version }}</dd></div>
-      <div><dt>Capas</dt><dd>{{ header.layers | map('label') | join(', ') }}</dd></div>
-      {% if header.llm_cost_usd is not none %}
-      <div><dt>Modelo de IA</dt><dd>{{ header.llm_model if header.llm_model is not none else '—' }}</dd></div>
+      <div><dt>Capas</dt><dd>{{ header.layers_text }}</dd></div>
+      {% if header.show_llm %}
+      <div><dt>Modelo de IA</dt><dd>{{ header.llm_model or '—' }}</dd></div>
       <div><dt>Costo en USD</dt><dd>{{ header.llm_cost_usd }}</dd></div>
       {% endif %}
     </dl>
     <p class="notice">Herramienta técnica de apoyo; no es asesoría legal</p>
   </header>
+  <div class="layout">
+  <nav class="toc" aria-label="Índice">
+    {% for entry in view.toc %}{{ chip(entry) }}{% endfor %}
+  </nav>
   <main>
-    <section>
+    <section id="resumen">
       <h2>Resumen</h2>
-      {% set summary = view.summary %}
-      <dl class="metrics">
-        {% for name, value in [
-          ('Personales', summary.personal), ('Sensibles', summary.sensitive),
-          ('Ambiguas', summary.ambiguous), ('Marcadas', summary.dismissed),
-          ('Columnas', summary.columns), ('Tablas', summary.tables)
-        ] %}
-        <div class="metric"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
-        {% endfor %}
-      </dl>
-      <div class="table-wrap">
-        <table>
-          {{ table_head(['Nivel de riesgo', 'Columnas', 'Tablas']) }}
-          <tbody>
-          {% for level in ['critical', 'high', 'medium', 'low'] %}
-            <tr><th scope="row">{{ badge(level) }}</th><td>{{ summary.column_risk[level] }}</td><td>{{ summary.table_risk[level] }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
+      {% set verdict = view.verdict %}
+      {% if verdict %}
+      <div class="verdict {% if verdict.level == 'critical' %}critical{% elif verdict.level == 'high' %}high{% elif verdict.level == 'medium' %}medium{% elif verdict.level == 'low' %}low{% elif verdict.level == 'ambiguous' %}ambiguous{% endif %}">
+        {% if verdict.level %}{{ badge(verdict.level) }}{% endif %}
+        <strong>{{ verdict.text }}</strong>
+        <p>{{ verdict.coverage }}</p>
       </div>
-      {% if summary.failed_tables %}
+      {% else %}
+      <p class="muted">No se encontraron datos personales en la muestra</p>
+      {% endif %}
+      <dl class="metrics">
+        <div class="metric"><dt>Personales</dt><dd>{{ view.summary.personal }}</dd></div>
+        <div class="metric"><dt>Sensibles</dt><dd>{{ view.summary.sensitive }}</dd></div>
+        <div class="metric"><dt>Ambiguas</dt><dd>{{ view.review_count }}</dd></div>
+        <div class="metric"><dt>Marcadas</dt><dd>{{ view.marked_count }}</dd></div>
+      </dl>
+      {% if verdict %}
+      <div class="distribution" aria-hidden="true">
+        <span>Tablas por nivel</span>
+        <div class="distribution-track">
+          {% for row in view.distribution %}{% if row.tables %}
+          <span class="{% if row.level == 'critical' %}critical{% elif row.level == 'high' %}high{% elif row.level == 'medium' %}medium{% elif row.level == 'low' %}low{% elif row.level == 'ambiguous' %}ambiguous{% endif %}" style="flex:{{ row.tables }}"></span>
+          {% endif %}{% endfor %}
+        </div>
+      </div>
+      <div class="distribution" aria-hidden="true">
+        <span>Columnas por nivel</span>
+        <div class="distribution-track">
+          {% for row in view.distribution %}{% if row.columns %}
+          <span class="{% if row.level == 'critical' %}critical{% elif row.level == 'high' %}high{% elif row.level == 'medium' %}medium{% elif row.level == 'low' %}low{% elif row.level == 'ambiguous' %}ambiguous{% endif %}" style="flex:{{ row.columns }}"></span>
+          {% endif %}{% endfor %}
+        </div>
+      </div>
+      <table>
+        {{ table_head(['Nivel', 'Tablas', 'Columnas']) }}
+        <tbody>
+          {% for row in view.distribution %}
+          <tr>
+            <th scope="row" data-label="Nivel">{{ badge(row.level) }}</th>
+            <td data-label="Tablas">{{ row.tables }}</td><td data-label="Columnas">{{ row.columns }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% set priorities = view.priorities %}
+      {% if priorities.tables or priorities.ambiguous or priorities.recommendations %}
+      <h3>Qué hacer primero</h3>
+      <ol class="priorities">
+        {% if priorities.tables %}
+        <li>{{ priorities.urgent_text }}
+          <div class="chips">{% for entry in priorities.tables %}{{ chip(entry) }}{% endfor %}</div>
+          {% if priorities.more_text %}{{ priorities.more_text }}{% endif %}
+        </li>
+        {% endif %}
+        {% if priorities.ambiguous %}
+        <li><a href="{{ priorities.review_link.href }}">{{ priorities.review_link.text }}</a>.</li>
+        {% endif %}
+        {% if priorities.recommendations %}
+        <li>Consultar las <a href="#recomendaciones">medidas más frecuentes</a>.
+          <div class="chips">{% for entry in priorities.recommendations %}{{ chip(entry) }}{% endfor %}</div>
+        </li>
+        {% endif %}
+      </ol>
+      {% endif %}
+      {% endif %}
+      {% if view.failed_table_names %}
       <aside class="notice">
         {% if view.all_tables_failed %}<p>Todas las tablas fallaron.</p>{% endif %}
         <h3>Tablas con error</h3>
-        <ul>{% for schema, table in summary.failed_tables %}<li class="literal">{{ schema }} · {{ table }}</li>{% endfor %}</ul>
+        <ul>{% for name in view.failed_table_names %}<li class="literal">{{ name }}</li>{% endfor %}</ul>
       </aside>
       {% endif %}
     </section>
 
-    <section>
+    <section id="riesgo">
       <h2>Tablas por riesgo</h2>
-      {% for table in view.risk_tables %}
-      <article>
-        <h3 class="literal">{{ table.schema }} · {{ table.name }}</h3>
-        <p>Riesgo de la tabla: {{ risk_score(table.risk) }}</p>
-        {% if table.columns %}
-        <div class="table-wrap">
+      {% for group in view.risk_groups %}
+      <details class="fold" id="{{ group.anchor }}"{% if group.open %} open{% endif %}>
+        <summary>{{ badge(group.level) }} <span class="count">({{ group.count }})</span></summary>
+        <div class="details-body">
           <table>
-            {{ table_head(['Columna personal', 'Riesgo']) }}
+            {{ table_head(['Esquema', 'Tabla', 'Riesgo', 'Personales', 'Sensibles', 'Medidas']) }}
             <tbody>
-            {% for column in table.columns %}
-              <tr><th class="column literal" scope="row">{{ column.name }}</th><td>{{ risk_score(column.risk) }}</td></tr>
+            {% for card in group.rows %}
+              <tr>
+                <td data-label="Esquema" class="literal">{{ card.schema }}</td>
+                <th scope="row" data-label="Tabla"><a class="literal" href="{{ card.link.href }}">{{ card.name }}</a></th>
+                <td data-label="Riesgo">{{ risk_score(card.risk) }}</td>
+                <td data-label="Personales">{{ card.personal }}</td>
+                <td data-label="Sensibles">{{ card.sensitive }}</td>
+                <td data-label="Medidas">{{ card.measures }}</td>
+              </tr>
             {% endfor %}
             </tbody>
           </table>
         </div>
-        {% endif %}
-        {% if table.recommendations %}
-        <h3>Recomendaciones</h3>
-        <dl>
-          {% for item in table.recommendations %}
-          <dt>{{ item.title }}</dt><dd>{{ item.text }}</dd>
-          {% endfor %}
-        </dl>
-        {% endif %}
-      </article>
-      {% endfor %}
+      </details>
+      {% else %}<p class="muted">No hay tablas con puntaje.</p>{% endfor %}
+      {% if view.unscored_tables %}
+      <h3>Sin puntaje</h3>
+      <div class="chips">{% for card in view.unscored_tables %}{{ chip(card.link) }}{% endfor %}</div>
+      {% endif %}
     </section>
 
-    <section class="inventory">
+    <section id="recomendaciones">
+      <h2>Recomendaciones</h2>
+      {% if view.recommendations %}
+      <div class="recommendations">
+        {% for item in view.recommendations %}
+        <article class="recommendation" id="{{ item.anchor }}">
+          <div class="facts">{{ item.reference }}</div>
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.text }}</p>
+          <p class="facts">{{ item.scope_text }}</p>
+          {{ level_counts(item.levels) }}
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<p class="muted">No hay recomendaciones para la muestra.</p>{% endif %}
+    </section>
+
+    <section id="inventario">
       <h2>Inventario</h2>
-      {% if view.no_personal_columns %}<p>No se encontraron datos personales en la muestra</p>{% endif %}
-      <p>Columnas no personales: {{ view.inventory.not_personal }}</p>
-      {% if view.inventory.tables %}
-      <nav aria-label="Tablas del inventario">
-        <ul>
-          {% for table in view.inventory.tables %}
-          <li><a class="literal" href="#t-{{ loop.index0 }}">{{ table.schema }} · {{ table.name }}</a></li>
-          {% endfor %}
-        </ul>
-      </nav>
-      {% endif %}
-      {% for table in view.inventory.tables %}
-      <details id="t-{{ loop.index0 }}"{% if table.open %} open{% endif %}>
-        <summary class="literal">{{ table.schema }} · {{ table.name }}</summary>
-        <div class="details-body">
-          <p class="print-heading literal"><strong>{{ table.schema }} · {{ table.name }}</strong></p>
-          <div class="table-wrap">
+      <p>Columnas no personales: {{ view.not_personal_total }}</p>
+      {% for schema in view.schemas %}
+      <div class="schema">
+        <h3 class="literal">{{ schema.heading }}</h3>
+        <p class="facts">{{ schema.facts }}
+          {{ level_counts(schema.levels) }}
+        </p>
+        {% for card in schema.cards %}
+        <details class="card {% if (card.risk.level if card.risk else 'ambiguous') == 'critical' %}critical{% elif (card.risk.level if card.risk else 'ambiguous') == 'high' %}high{% elif (card.risk.level if card.risk else 'ambiguous') == 'medium' %}medium{% elif (card.risk.level if card.risk else 'ambiguous') == 'low' %}low{% elif (card.risk.level if card.risk else 'ambiguous') == 'ambiguous' %}ambiguous{% endif %}" id="{{ card.anchor }}">
+          <summary>
+            <div class="card-heading">
+              <h4 class="literal">{{ card.link.text }}</h4>
+              <span>{% if card.risk %}{{ badge(card.risk.level) }} {{ card.risk.score }}{% else %}Sin puntaje{% endif %}</span>
+              <span class="facts">{{ card.facts }}</span>
+            </div>
+          </summary>
+          <div class="details-body">
+            {% if card.recommendation_ids %}
+            <p>Medidas para esta tabla</p>
+            <p class="chips">{% for key in card.recommendation_ids %}{{ chip(view.recommendation_link(key)) }}{% endfor %}</p>
+            {% endif %}
             <table>
-              {{ table_head(['Columna', 'Tipo', 'Estado', 'Sensible', 'Categorías', 'Confianza máxima',
-                             'Detectores', 'Riesgo', 'Recomendaciones']) }}
+              {{ table_head(['Columna', 'Tipo', 'Estado', 'Categorías', 'Confianza', 'Riesgo']) }}
               <tbody>
-              {% for column in table.columns %}
+              {% for column in card.columns %}
                 <tr>
-                  <th class="column literal" scope="row">{{ column.name }}</th>
-                  <td>{{ column.data_type }}</td>
-                  <td>{{ badge(column.status) }}</td>
-                  <td>{{ 'sí' if column.sensitive else 'no' }}</td>
-                  <td>{{ column.categories | map('label') | join(', ') }}</td>
-                  <td>{{ column.max_confidence if column.max_confidence is not none else '—' }}</td>
-                  <td>{{ column.detectors | map('label') | join(', ') }}</td>
-                  <td>
+                  <td data-label="Columna" class="column literal">{{ column.name }}</td>
+                  <td data-label="Tipo">{{ column.data_type }}</td>
+                  <td data-label="Estado">{{ badge(column.status) }}{% if column.sensitive %} · sensible{% endif %}</td>
+                  <td data-label="Categorías">{{ column.categories_text }}</td>
+                  <td data-label="Confianza">{{ column.max_confidence if column.max_confidence is not none else '—' }}</td>
+                  <td data-label="Riesgo">
                     {{ risk_score(column.risk) }}
                     {% if column.risk and column.risk.factors %}
-                    <ul>{% for factor in column.risk.factors %}<li>{{ factor.code | label }}: {{ factor.points }}</li>{% endfor %}</ul>
+                    <ul>{% for factor in column.risk.factors %}<li>{{ factor.text }}</li>{% endfor %}</ul>
                     {% endif %}
                   </td>
-                  <td>{{ column.recommendations | map(attribute='title') | join(', ') }}</td>
                 </tr>
               {% endfor %}
               </tbody>
             </table>
+            <details class="sub-fold">
+              <summary>{{ card.findings_title }}</summary>
+              <div class="details-body">
+              {% if card.findings %}
+                <table>
+                  {{ table_head(['Columna', 'Categoría', 'Subcategoría', 'Confianza', 'Detector', 'Regla']) }}
+                  <tbody>
+                  {% for name, finding in card.findings %}
+                    <tr>
+                      <td data-label="Columna" class="column literal">{{ name }}</td>
+                      <td data-label="Categoría">{{ finding.category | label }}</td>
+                      <td data-label="Subcategoría">{{ finding.subcategory | label if finding.subcategory else '—' }}</td>
+                      <td data-label="Confianza">{{ finding.confidence }}</td>
+                      <td data-label="Detector">{{ finding.detector | label }}</td>
+                      <td data-label="Regla" class="literal">{{ finding.rule_id }}</td>
+                    </tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              {% else %}<p class="muted">No hay hallazgos.</p>{% endif %}
+              </div>
+            </details>
+            <details class="sub-fold yaml">
+              <summary>{{ card.fragments_title }}</summary>
+              <div class="details-body">
+                {% for fragment in card.yaml_fragments %}<pre><code>{{ fragment }}</code></pre>{% endfor %}
+              </div>
+            </details>
           </div>
-          {% if table.columns | selectattr('findings') | list %}
-          <h3>Hallazgos</h3>
-          <div class="table-wrap">
-            <table>
-              {{ table_head(['Columna', 'Categoría', 'Subcategoría', 'Confianza', 'Detector', 'Regla']) }}
-              <tbody>
-              {% for column in table.columns %}
-                {% for finding in column.findings %}
-                <tr>
-                  <th class="column literal" scope="row">{{ column.name }}</th>
-                  <td>{{ finding.category | label }}</td>
-                  <td>{{ finding.subcategory | label if finding.subcategory else '—' }}</td>
-                  <td>{{ finding.confidence }}</td>
-                  <td>{{ finding.detector | label }}</td>
-                  <td class="literal">{{ finding.rule_id }}</td>
-                </tr>
-                {% endfor %}
-              {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          {% endif %}
-        </div>
-      </details>
+        </details>
+        {% endfor %}
+      </div>
       {% endfor %}
     </section>
 
-    <section>
-      <h2>Revisar</h2>
+    <details class="fold" id="revisar"{% if view.review_open %} open{% endif %}>
+      <summary><h2>Revisar</h2> <span class="count">({{ view.review_count }})</span></summary>
+      <div class="details-body">
       {% if view.review %}
-      <div class="table-wrap">
         <table>
           {{ table_head(['Esquema', 'Tabla', 'Columna']) }}
           <tbody>
           {% for row in view.review %}
-            <tr><td class="literal">{{ row.schema }}</td><td class="literal">{{ row.table }}</td><td class="column literal">{{ row.column }}</td></tr>
+            <tr>
+              <td data-label="Esquema" class="literal">{{ row.schema }}</td>
+              <td data-label="Tabla" class="literal">{{ row.table }}</td>
+              <td data-label="Columna" class="column literal">{{ row.column }}</td>
+            </tr>
           {% endfor %}
           </tbody>
         </table>
+      {% else %}<p class="muted">No hay columnas ambiguas sin marca.</p>{% endif %}
       </div>
-      {% else %}
-      <p>No hay columnas ambiguas sin marca.</p>
-      {% endif %}
-    </section>
+    </details>
 
-    <section>
-      <details>
-        <summary><h2>Marcadas como no personales</h2></summary>
-        <div class="details-body">
-          <p class="print-heading"><strong>Marcadas como no personales</strong></p>
-          {% if view.dismissed %}
-          <div class="table-wrap">
-            <table>
-              {{ table_head(['Esquema', 'Tabla', 'Columna', 'Motivo', 'Marcada por', 'Fecha', 'Advertencia']) }}
-              <tbody>
-              {% for row in view.dismissed %}
-                <tr>
-                  <td class="literal">{{ row.schema }}</td>
-                  <td class="literal">{{ row.table }}</td>
-                  <td class="column literal">{{ row.column }}</td>
-                  <td class="literal">{{ row.reason }}</td>
-                  <td class="literal">{{ row.marked_by or '—' }}</td>
-                  <td>{{ row.marked_at or '—' }}</td>
-                  <td>{{ row.warning or '—' }}</td>
-                </tr>
-              {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          {% else %}
-          <p>No hay marcas aplicadas.</p>
-          {% endif %}
-        </div>
-      </details>
-    </section>
+    <details class="fold" id="marcadas">
+      <summary><h2>Marcadas como no personales</h2> <span class="count">({{ view.marked_count }})</span></summary>
+      <div class="details-body">
+      {% if view.dismissed %}
+        <table>
+          {{ table_head(['Esquema', 'Tabla', 'Columna', 'Motivo', 'Marcada por', 'Fecha', 'Advertencia']) }}
+          <tbody>
+          {% for row in view.dismissed %}
+            <tr>
+              <td data-label="Esquema" class="literal">{{ row.schema }}</td>
+              <td data-label="Tabla" class="literal">{{ row.table }}</td>
+              <td data-label="Columna" class="column literal">{{ row.column }}</td>
+              <td data-label="Motivo" class="literal">{{ row.reason }}</td>
+              <td data-label="Marcada por" class="literal">{{ row.marked_by or '—' }}</td>
+              <td data-label="Fecha">{{ row.marked_at or '—' }}</td>
+              <td data-label="Advertencia">{{ row.warning or '—' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% else %}<p class="muted">No hay marcas aplicadas.</p>{% endif %}
+      </div>
+    </details>
 
     {% if view.config %}
     <section>
@@ -320,7 +468,7 @@
           {{ table_head(['Esquema', 'Tabla', 'Columna']) }}
           <tbody>
           {% for row in view.config.stale %}
-            <tr><td class="literal">{{ row.schema }}</td><td class="literal">{{ row.table }}</td><td class="column literal">{{ row.column if row.column is not none else '—' }}</td></tr>
+            <tr><td data-label="Esquema" class="literal">{{ row.schema }}</td><td data-label="Tabla" class="literal">{{ row.table }}</td><td data-label="Columna" class="column literal">{{ row.column if row.column is not none else '—' }}</td></tr>
           {% endfor %}
           </tbody>
         </table>
@@ -329,7 +477,7 @@
     </section>
     {% endif %}
 
-    <section>
+    <section id="calculo">
       <h2>Cómo se calcula</h2>
       {% if view.calculation.model_version is not none %}
       <p>Versión del modelo de riesgo: {{ view.calculation.model_version }}</p>
@@ -340,32 +488,21 @@
           {{ table_head(['Factor', 'Puntos']) }}
           <tbody>
           {% for factor in view.calculation.factors %}
-            <tr><th scope="row">{{ factor.code | label }}</th><td>{{ factor.points }}</td></tr>
+            <tr><th scope="row" data-label="Factor">{{ factor.code | label }}</th><td data-label="Puntos">{{ factor.points }}</td></tr>
           {% endfor %}
           </tbody>
         </table>
       </div>
       {% endif %}
-      <p>Cortes de nivel: {{ view.calculation.thresholds }}</p>
+      <p>Cortes de nivel: {{ view.calculation.thresholds_text }}</p>
     </section>
 
-    <section>
+    <section id="limites">
       <h2>Límites</h2>
       <ul>{% for item in view.limits %}<li>{{ item }}</li>{% endfor %}</ul>
     </section>
 
-    <section>
-      <h2>Fragmentos YAML para rastro.yml</h2>
-      {% for fragment in view.yaml_fragments %}
-      <details>
-        <summary>Fragmento {{ loop.index }}</summary>
-        <div class="details-body">
-          <p class="print-heading"><strong>Fragmento {{ loop.index }}</strong></p>
-          <pre><code>{{ fragment }}</code></pre>
-        </div>
-      </details>
-      {% endfor %}
-    </section>
   </main>
+  </div>
 </body>
 </html>

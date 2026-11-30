@@ -77,3 +77,53 @@ def test_safe_yaml_and_minimization():
         "not_personal": [{"schema": ODD_NAME, "table": ODD_NAME, "column": ODD_NAME, "reason": ""}]
     }
     assert all(item not in repr(view) for item in SENTINELS)
+
+
+
+def test_html_projection():
+    from datetime import datetime, timedelta, timezone
+
+    from rastro.report.view import build_view
+
+    risk = dict(score=82, level="critical")
+    column = make_column(
+        risk=risk | {"factors": []}, recommendations=["frecuente", "frecuente", "segunda"],
+    )
+    tables = [
+        make_table(f"tabla_{i}", columns=[column, make_column(status="not_personal")], risk=risk)
+        for i in range(7)
+    ]
+    tables.append(make_table("otra", schema="archivo", columns=[
+        make_column(status="ambiguous"),
+        make_column(recommendations=["frecuente"]),
+    ]))
+    scan = make_scan(*tables, recommendations=[
+        dict(id=key, title=key, text=key) for key in ("segunda", "frecuente")
+    ])
+    scan.started_at = datetime(2026, 11, 30, 21, 15, tzinfo=timezone(timedelta(hours=-3)))
+    view = build_view(scan)
+    assert view.header.started_at_text == "2026-12-01 00:15 UTC"
+    assert view.calculation.thresholds_text == "bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80"
+    assert view.calculation.thresholds == "bajo menos de 35, medio de 35, alto de 60, crítico de 80"
+    assert view.verdict.level == "critical"
+    assert (view.verdict.table_count, view.verdict.column_count) == (7, 7)
+    assert (view.verdict.personal_table_count, view.verdict.schema_count) == (8, 2)
+    assert view.verdict.text == "7 tablas y 7 columnas en nivel crítico"
+    assert [item.id for item in view.recommendations] == ["frecuente", "segunda"]
+    counts = [(item.table_count, item.column_count) for item in view.recommendations]
+    assert counts == [(8, 8), (7, 7)]
+    assert len(view.priorities.tables) == 6
+    assert view.priorities.remaining_count == 1
+    assert view.priorities.more_text == "y 1 más"
+    assert [group.level for group in view.risk_groups] == ["critical"]
+    assert [schema.name for schema in view.schemas] == ["archivo", "public"]
+    assert view.schemas[1].cards[0].yaml_fragments == view.yaml_fragments[:1]
+    assert view.review_count == 1 and view.marked_count == 0 and view.not_personal_total == 7
+
+
+def test_html_verdict_without_personal_columns():
+    from rastro.report.view import build_view
+
+    assert build_view(make_scan(make_table(columns=[
+        make_column(status="ambiguous"),
+    ]))).verdict is None
