@@ -13,6 +13,23 @@ _EXCLUDED = frozenset("""
 a al con da das de del den der di do dos du e el en la las le lo los mac mas mc mi o para por
 que san santa santo se sin su u van villa von y calle plaza
 """.split())
+_HEADINGS = frozenset("""
+avenida av avda pasaje psje camino ruta carretera paseo callejon poblacion condominio parcela
+sector km
+sociedad comercial comercializadora inversiones empresa empresas compania corporacion fundacion
+instituto laboratorio laboratorios clinica centro colegio club grupo holding industrias industrial
+constructora inmobiliaria servicios transportes distribuidora importadora exportadora consultora
+consultores estudio despacho agricola proyectos asesorias ingenieria
+tarjeta efectivo transferencia cheque debito credito
+don dona senor senora doctor doctora
+""".split())
+_PROPAGATION_EXCLUDED = _EXCLUDED | _HEADINGS
+_PARTICLES = (
+    "del", "de la", "de las", "de los", "van der", "van den", "van", "von",
+    "da", "das", "do", "dos", "di", "du", "le", "mac", "mc",
+)
+_CORPORATE_SUFFIXES = frozenset("spa sa ltda limitada eirl cia".split())
+_NEXT_WORD = re.compile(r"[ \t]+(?:(?:" + "|".join(_PARTICLES) + r")[ \t]+)?(\S+)")
 _PARTS = re.compile(r"[\s'-]")
 _EDGES = """.,;:!?¡¿()[]{}"'«»"""
 _URL_TRAILING = _EDGES + "…“”‘’"
@@ -83,20 +100,48 @@ def _fragments(text: str, level: int = 0) -> Iterator[tuple[str, bool]]:
     yield from _fragments(text[start:], level + 1)
 
 
+def _name_parts(core: str) -> list[str]:
+    return _PARTS.split(unicodedata.normalize("NFC", core))
+
+
+def _is_acronym(core: str) -> bool:
+    return len(core) in (2, 3) and core.isalpha() and core.isupper()
+
+
 def _mask_token(token: str, sentence_start: bool) -> str:
     core = token.strip(_EDGES)
     if not core:
         return token
-    parts = _PARTS.split(unicodedata.normalize("NFC", core))
+    parts = _name_parts(core)
     if all(part.isalpha() for part in parts):
-        acronym = len(core) in (2, 3) and core.isalpha() and core.isupper()
-        if ((core[0].isupper() and not sentence_start and not acronym)
+        if ((core[0].isupper() and not sentence_start and not _is_acronym(core))
                 or any(_fold(part) in name_dictionary() for part in parts)):
             return token.replace(core, "<NOMBRE>", 1)
     masked = "".join("#" if c.isdigit() else c for c in core)
     if len(masked) >= 8 and ("@" in masked or ("#" in masked and any(c.isalpha() for c in masked))):
         masked = "<CODIGO>"
     return token.replace(core, masked, 1)
+
+
+def _propagate_name(token: str, fragment: str, end: int) -> str:
+    core = token.strip(_EDGES)
+    if not core or not core[0].isupper() or _is_acronym(core):
+        return token
+    if (token.lstrip(_EDGES)[len(core):] not in ("", ",")
+            or _fold(core) in _PROPAGATION_EXCLUDED
+            or not all(part.isalpha() for part in _name_parts(core))):
+        return token
+    match = _NEXT_WORD.match(fragment, end)
+    if match is None:
+        return token
+    neighbor = match[1]
+    neighbor_core = neighbor.strip(_EDGES)
+    if not neighbor_core or not neighbor_core[0].isupper():
+        return token
+    if (_fold(neighbor_core.replace(".", "")) in _CORPORATE_SUFFIXES
+            or _mask_token(neighbor, sentence_start=False).strip(_EDGES) == "<NOMBRE>"):
+        return token.replace(core, "<NOMBRE>", 1)
+    return token
 
 
 def semantic_mask(value: str) -> str:
@@ -107,13 +152,17 @@ def semantic_mask(value: str) -> str:
             pieces.append(fragment)
             sentence_start = False
             continue
-        for token in re.findall(r"\s+|\S+", fragment):
+        for match in re.finditer(r"\s+|\S+", fragment):
+            token = match[0]
             if token.isspace():
                 pieces.append(token)
                 if "\n" in token or "\r" in token:
                     sentence_start = True
             else:
-                pieces.append(_mask_token(token, sentence_start))
+                masked = _mask_token(token, sentence_start)
+                if sentence_start and masked == token:
+                    masked = _propagate_name(token, fragment, match.end())
+                pieces.append(masked)
                 sentence_start = token.endswith((".", "!", "?"))
     result = "".join(pieces)
     if len(result) > _LIMIT:
