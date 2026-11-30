@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from itertools import islice
 
 from rastro import __version__
+from rastro.config import LoadedConfig, apply_marks
 from rastro.connectors.types import ColumnInfo, Connector, TableReadError, TableSample
 from rastro.detection.classify import classify_column
 from rastro.detection.detect import Detection, detect_column
@@ -30,6 +31,7 @@ class ScanRequest:
     schemas: list[str] = field(default_factory=list)
     exclude_tables: list[str] = field(default_factory=list)
     llm: LLMOptions | None = None
+    config: LoadedConfig | None = None
 
 
 def _to_finding(detection: Detection) -> Finding:
@@ -109,6 +111,22 @@ def run_scan(
             columns=[_scan_column(info.name, column, sample) for column in info.columns],
         ))
 
+    config_settings = None
+    if request.config is not None:
+        config_settings = apply_marks(tables, request.config)
+        if progress is not None:
+            progress(
+                f"Marcas de rastro.yml: {config_settings.applied} aplicadas, "
+                f"{len(config_settings.stale)} obsoletas."
+            )
+            for mark in config_settings.stale:
+                location = f"{mark.schema_name}.{mark.table}"
+                if mark.column is not None:
+                    location += f".{mark.column}"
+                progress(f"Aviso. Marca obsoleta: {location}")
+            for index in request.config.duplicates:
+                progress(f"Aviso. Marca repetida: entrada {index}")
+
     layers = ["name", "pattern"]
     llm_settings = llm_summary = None
     if request.llm is not None:
@@ -118,6 +136,7 @@ def run_scan(
         )
         layers.append("llm")
     columns = [column for table in tables for column in table.columns]
+    active_columns = [column for column in columns if column.dismissal is None]
     return Scan(
         rastro_version=__version__,
         started_at=started_at,
@@ -129,13 +148,15 @@ def run_scan(
             excluded_tables=request.exclude_tables,
             layers=layers,
             llm=llm_settings,
+            config=config_settings,
         ),
         summary=Summary(
             tables=len(tables),
             columns=len(columns),
-            personal=sum(column.status == Status.PERSONAL for column in columns),
-            sensitive=sum(column.sensitive for column in columns),
-            ambiguous=sum(column.status == Status.AMBIGUOUS for column in columns),
+            personal=sum(column.status == Status.PERSONAL for column in active_columns),
+            sensitive=sum(column.sensitive for column in active_columns),
+            ambiguous=sum(column.status == Status.AMBIGUOUS for column in active_columns),
+            dismissed=len(columns) - len(active_columns),
             failed_tables=sum(table.error is not None for table in tables),
             llm=llm_summary,
         ),

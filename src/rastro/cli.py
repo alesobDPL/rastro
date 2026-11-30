@@ -78,8 +78,18 @@ def scan(
         "--llm-dry-run", metavar="ARCHIVO.jsonl",
         help="Guarda las peticiones y estima su costo sin llamar al proveedor.",
     )] = None,
+    config: Annotated[Path | None, typer.Option(
+        "--config", metavar="RUTA", help="Lee las marcas del archivo indicado.",
+    )] = None,
+    no_config: Annotated[bool, typer.Option(
+        "--no-config", help="Desactiva la lectura de rastro.yml.",
+    )] = False,
 ) -> None:
     """Escanea una base de datos PostgreSQL."""
+    from rastro.config import ConfigError, load_config
+
+    if config is not None and no_config:
+        _exit_with_error("Usa --config o --no-config, no ambos.", 2)
     if not url:
         _exit_with_error("Falta la URL de PostgreSQL. Usa el argumento URL o RASTRO_DB_URL.", 2)
     if not url.startswith(("postgresql://", "postgres://")):
@@ -111,8 +121,20 @@ def scan(
     elif any(value is not None for value in (llm_model, llm_effort, llm_max_usd, llm_max_columns)):
         _exit_with_error("Las opciones de la capa IA requieren --llm.", 2)
 
+    loaded = None
+    if not no_config:
+        if config is None:
+            default_config = Path.cwd() / "rastro.yml"
+            if default_config.is_file():
+                config = default_config
+        if config is not None:
+            try:
+                loaded = load_config(config)
+            except ConfigError as exc:
+                _exit_with_error(str(exc), 2)
+
     request = ScanRequest(sample_size=sample_size, schemas=schema or [],
-                          exclude_tables=exclude_table or [], llm=options)
+                          exclude_tables=exclude_table or [], llm=options, config=loaded)
     try:
         client = None
         if options is not None:
