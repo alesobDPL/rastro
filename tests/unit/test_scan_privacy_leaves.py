@@ -17,6 +17,9 @@ def test_payload_haystacks_retain_raw_values():
     assert any("plantado-9f3" in haystack for haystack in haystacks)
 
 
-def test_payload_haystacks_convert_numbers_and_booleans_to_text():
+def test_payload_haystacks_convert_numbers_to_text():
     assert _payload_haystacks('{"n": 1234567}') == ["1234567"]
-    assert _payload_haystacks('{"flag": true}') == ["True"]
+
+
+def test_payload_haystacks_ignore_booleans_and_null():
+    assert _payload_haystacks('{"flag": true, "x": null, "t": "texto"}') == ["texto"]
