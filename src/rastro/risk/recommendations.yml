@@ -1,0 +1,24 @@
+- id: restrict_access
+  title: Restringe el acceso
+  text: Limita el acceso a quienes lo necesitan y revisa los permisos de la base.
+- id: encrypt_at_rest
+  title: Cifra los datos en reposo
+  text: Cifra la columna o el almacenamiento que la contiene.
+- id: mask_non_prod
+  title: Enmascara los datos fuera de producción
+  text: Enmascara los datos en copias de desarrollo, pruebas, exportaciones y registros.
+- id: define_retention
+  title: Define la retención
+  text: Establece cuánto tiempo conservar el dato y cómo eliminarlo al vencer ese plazo.
+- id: minimize
+  title: Reduce los datos almacenados
+  text: Evalúa si necesitas guardar el dato o si basta con conservarlo de forma agregada.
+- id: pseudonymize
+  title: Seudonimiza el dato
+  text: Separa el dato del identificador directo y usa un seudónimo para vincularlos.
+- id: minors_review
+  title: Revisa el tratamiento de datos de menores
+  text: Identifica quién autoriza el tratamiento y revísalo con asesoría especializada.
+- id: manual_review
+  title: Revisa la columna
+  text: Revisa el contenido a mano o con la capa de IA. Si no es un dato personal, registra una marca para la columna en la configuración.
