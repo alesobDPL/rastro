@@ -7,7 +7,15 @@ from typing import Literal
 import yaml
 from pydantic import ConfigDict, Field, ValidationError, field_validator
 
-from rastro.models import _ContractModel, _MarkReason
+from rastro.models import (
+    ConfigSettings,
+    Dismissal,
+    DismissalScope,
+    StaleMark,
+    Table,
+    _ContractModel,
+    _MarkReason,
+)
 
 _MAX_CONFIG_BYTES = 1024 * 1024
 
@@ -103,3 +111,44 @@ def load_config(path: Path) -> LoadedConfig:
         seen.add(key)
 
     return LoadedConfig(path.name, sha256(raw).hexdigest(), config, duplicates)
+
+
+def apply_marks(tables: list[Table], loaded: LoadedConfig) -> ConfigSettings:
+    duplicates = set(loaded.duplicates)
+    marks = {
+        (entry.schema_name, entry.table, entry.column): entry
+        for index, entry in enumerate(loaded.config.not_personal, start=1)
+        if index not in duplicates
+    }
+    applied = set()
+    for table in tables:
+        table_key = (table.schema_name, table.name, None)
+        table_mark = marks.get(table_key)
+        if table_mark is not None:
+            applied.add(table_key)
+        for column in table.columns:
+            column_key = (table.schema_name, table.name, column.name)
+            column_mark = marks.get(column_key)
+            if column_mark is not None:
+                applied.add(column_key)
+            mark = column_mark or table_mark
+            if mark is not None:
+                scope = DismissalScope.COLUMN if column_mark is not None else DismissalScope.TABLE
+                column.dismissal = Dismissal(
+                    scope=scope,
+                    reason=mark.reason,
+                    marked_by=mark.marked_by,
+                    marked_at=mark.marked_at,
+                )
+
+    return ConfigSettings(
+        file_name=loaded.file_name,
+        sha256=loaded.sha256,
+        marks=len(marks),
+        applied=len(applied),
+        stale=[
+            StaleMark(schema=schema, table=table, column=column)
+            for schema, table, column in marks
+            if (schema, table, column) not in applied
+        ],
+    )
