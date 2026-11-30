@@ -9,7 +9,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Lote en curso:** lote 0 (T1 · contrato v3, `rastro.yml`, esqueletos de `report`); lote 1 (T2, T3, T4 en paralelo), lote 2 (T5, T6), lote 3 (T7) y la demo D1 siguen.
 - **Último avance:** plan de F3 aprobado por el propietario (2026-11-30): 7 tareas más la demo D1 en 4 lotes. Spec aprobado el mismo día (Jinja2 en `dependencies`, JSON v3 con riesgo y recomendaciones, `rastro.yml` automático, pesos 20/40/70).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** encargo E18 (T1, lote 0): redactar, comprobar, marcar `listo` y lanzar a Codex. Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
+- **Siguiente paso:** E18 (T1, lote 0) entregado por Codex y auditado por Claude (667 pruebas OK, ruff limpio, v1/v2 intactos): el propietario acepta o devuelve; si acepta, integrar en `feat/reportes` y redactar los encargos del lote 1 (T2, T3, T4). Decidido antes (2026-11-30): la baja precisión de las reglas en dominios nuevos (sellado 0,50) queda como limitación conocida; una fase de mejora de reglas se verá más adelante. Detalle de M3 en `docs/privado/fases-y-pruebas/2026-11-30-m3-medicion-final.md`.
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -31,7 +31,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E15 conjunto sellado (F2 T7) | 2 · F2 | integrado | — |
 | E16 escáner y CLI con capa IA (F2 T8) | 3 · F2 | integrado | — |
 | E17 enmascarado de nombres adyacentes (H1) | 3 · F2 | integrado | — |
-| E18 contrato v3, `rastro.yml` y esqueletos (F3 T1) | 0 · F3 | listo | lanzar con `enviar-encargo.ps1` (orden del propietario) |
+| E18 contrato v3, `rastro.yml` y esqueletos (F3 T1) | 0 · F3 | entregado, auditado | el propietario acepta o devuelve (Claude recomienda aceptar) |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
