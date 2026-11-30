@@ -57,6 +57,52 @@ rastro scan --llm-dry-run peticiones.jsonl          # guarda lo que se enviaría
 
 **Costo.** Una llamada por tabla, con tope por escaneo (`--llm-max-usd`, 0,15 por defecto): al alcanzarlo, las columnas restantes quedan sin revisar por la IA (se registran como `skipped_budget` en el reporte). En la medición final, escanear los cinco esquemas del dataset (236 columnas candidatas, 66 llamadas, todas enviadas) costó entre USD 0,007 y 0,012 por escaneo (466 columnas en total, de las cuales el 51 % fue enviado al modelo), es decir, entre USD 0,0015 y 0,0026 por cada 100 columnas, con un escaneo de 2 a 5 minutos. Son precios de `gpt-6-luna` verificados el 2026-11-27 (USD 0,10 por millón de tokens de entrada, USD 0,50 de salida); cambian, revísalos en OpenAI.
 
+## Reportes y rastro.yml
+
+```powershell
+rastro report scan.json
+rastro report scan.json -f md -o reporte.md
+rastro report scan.json -f csv -o reporte.csv
+```
+
+El formato por defecto es HTML. Usa `-f md` para Markdown y `-f csv` para CSV. Con
+`-o ARCHIVO` se guarda el reporte en ese archivo. Si omites `-o`, se escribe
+en la salida estándar.
+
+El reporte es una vista del JSON v3 y se genera sin conectarse a la base.
+Omite las muestras enmascaradas y la evidencia de los hallazgos. Del origen
+solo muestra el motor y el nombre de la base, sin host, puerto ni usuario.
+Si tienes un JSON de una versión anterior, vuelve a generarlo con `rastro scan`.
+
+Cada escaneo incluye un puntaje de riesgo de 0 a 100 para las tablas y columnas
+evaluadas. Los niveles son bajo (menos de 35), medio (35–59), alto (60–79) y
+crítico (80–100). El reporte explica los puntajes por factor en el inventario
+y muestra cómo se calcula el riesgo. Los pesos están en
+[risk.yml](src/rastro/risk/risk.yml).
+
+Usa [rastro.example.yml](rastro.example.yml) como punto de partida para marcar
+falsos positivos. Cada marca se aplica a una columna o a toda una tabla si
+omites `column`. Los nombres de esquema, tabla y columna deben coincidir
+exactamente. Las marcas sin coincidencias se informan como obsoletas.
+
+```powershell
+rastro scan URL --config RUTA/rastro.yml -o scan.json
+rastro scan URL --no-config -o scan.json
+```
+
+Si omites ambas opciones, Rastro lee `./rastro.yml` del directorio actual si
+existe. El archivo admite hasta 1 MiB y rechaza alias YAML (`&` y `*`).
+`marked_at` debe ser una fecha YAML sin comillas, como `2026-11-30`. Un texto
+entre comillas se rechaza.
+
+**Advertencia.** No escribas datos personales en `reason` ni en `marked_by`,
+porque aparecen en el JSON y en los reportes. Las marcas no se envían a la IA
+y las columnas marcadas quedan fuera de sus candidatas. El evaluador avisa
+cuando un escaneo aplicó marcas, porque sus métricas ya incluyen decisiones
+humanas. [eval/evaluate.py](eval/evaluate.py)
+
+Herramienta técnica de apoyo; no es asesoría legal.
+
 ## Medir la calidad
 
 El repositorio trae un dataset sintético con cinco esquemas, 466 columnas etiquetadas junto con su definición y datos generados con Faker (semilla fija 21719):
