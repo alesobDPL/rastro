@@ -45,9 +45,12 @@ Fijados por el plan de F1 (Aprobado 2026-11-27). Las pruebas de integración nec
 | Desarrollo | `docker compose up -d db` |
 | Pruebas (todas) | `pytest` |
 | Pruebas (un archivo) | `pytest tests/ruta/test_x.py` |
-| Pruebas visuales (capturas) | no aplica (CLI sin interfaz gráfica) |
+| Pruebas visuales (capturas) | no aplica (CLI sin interfaz gráfica). El HTML de F3 se prueba con `html.parser`; su revisión visual la hace Claude a mano en el paso D1 |
+| Escanear con marcas (F3) | `rastro scan URL --config RUTA/rastro.yml -o scan.json` |
+| Escanear sin marcas (F3) | `rastro scan URL --no-config -o scan.json` |
+| Reporte (F3) | `rastro report scan.json [-f html\|md\|csv] [-o ARCHIVO]` |
 | Lint | `ruff check .` |
-| Regenerar el JSON Schema | `python -m rastro.models` |
+| Regenerar el JSON Schema (v3 desde F3) | `python -m rastro.models` |
 | Auditar el payload sin red ni clave | `rastro scan URL --llm-dry-run payload.jsonl -o scan.json` |
 | Tipos | no aplica |
 
