@@ -5,11 +5,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 ## Estado actual · actualizado 2026-11-30
 
 - **Fase:** F1 y E8 (endurecer CLI) terminadas y en `main` (push a origin, 2026-11-27); F2 en implementación: spec y plan **Aprobados** (2026-11-27), rama `feat/capa-ia`.
-- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados; E15 parado hasta H2.
-- **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) entregado y auditado, pendiente de aceptación (prompt congelado).
+- **Funcionalidad activa:** F2 Capa IA con OpenAI (`feat/capa-ia`). Lotes 0 a 2 (E9 a E14) y lote 3 (E16, E17) integrados, más E15 (conjunto sellado); falta M3.
+- **Lote en curso:** cierre del lote 3 de F2. E16 (escáner y CLI con la capa IA) y E17 (enmascarado de nombres adyacentes, enmienda del spec §7.3 aprobada 2026-11-30) aceptados e integrados en `feat/capa-ia`; E15 (conjunto sellado) aceptado e integrado (2026-11-30, prompt congelado).
 - **Último avance:** E16 y E17 auditados e integrados; suite completa con la BD 613 pruebas OK, 0 omitidas, ruff limpio; CA17 (privacidad del payload) en verde (2026-11-30).
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** H2 cerrado (2026-11-30): `PROMPT_VERSION = "f2-1"` **congelado** por el propietario tras la corrida pagada 1 en dev (exhaustividad 0,777 → 0,938, precisión 0,978 → 0,955, costo USD 0,0073; acumulado USD 0,0078 de 1,50). E15 auditado (367 pruebas OK, ruff limpio): falta que el propietario lo acepte; luego integrar, hacer el dry-run del sellado y M3.
+- **Siguiente paso:** H2 cerrado (2026-11-30): `PROMPT_VERSION = "f2-1"` **congelado** por el propietario tras la corrida pagada 1 en dev (exhaustividad 0,777 → 0,938, precisión 0,978 → 0,955, costo USD 0,0073; acumulado USD 0,0078 de 1,50). E15 aceptado e integrado (624 pruebas OK, ruff limpio); dry-run del sellado hecho: cota USD 0,0327 solo sellado y 0,1345 con los cinco esquemas, bajo el tope de 0,15. Siguiente: M3 (matriz `none` vs `low`, 3 corridas cada una, en dev, holdout y sellado).
 - **Última bitácora:** ninguna todavía.
 
 | Encargo | Lote | Estado | Siguiente paso |
@@ -28,7 +28,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E12 enmascarador N7+N8 (F2 T4) | 1 · F2 | integrado | — |
 | E13 candidatas, enmascarado, payload, prompt (F2 T5) | 2 · F2 | integrado | — |
 | E14 precios, presupuesto, cliente OpenAI (F2 T6) | 2 · F2 | integrado | — |
-| E15 conjunto sellado (F2 T7) | 2 · F2 | entregado · auditado | aceptación del propietario |
+| E15 conjunto sellado (F2 T7) | 2 · F2 | integrado | — |
 | E16 escáner y CLI con capa IA (F2 T8) | 3 · F2 | integrado | — |
 | E17 enmascarado de nombres adyacentes (H1) | 3 · F2 | integrado | — |
 
