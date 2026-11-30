@@ -201,7 +201,6 @@ class Column(_ContractModel):
     risk: ColumnRisk | None = None
     recommendations: list[str] = Field(default_factory=list)
 
-
     @model_validator(mode="after")
     def validate_dismissal(self) -> Column:
         if self.dismissal is not None and (self.risk is not None or self.recommendations):
