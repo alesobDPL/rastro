@@ -98,14 +98,14 @@ def test_v3_marks_keep_metrics(v2, tmp_path, capsys, applied):
     assert capsys.readouterr().err == (expected if applied else "")
 
 
-def test_report_stub():
+def test_report_command_registered():
     runner = CliRunner()
     help_result = runner.invoke(app, ["report", "--help"], color=False)
     assert help_result.exit_code == 0
     assert "-f" in help_result.stdout and "-o" in help_result.stdout
     result = runner.invoke(app, ["report", "x.json"])
     assert result.exit_code == 1
-    assert result.stderr == "Comando aún no disponible.\n"
+    assert result.stderr == "No se pudo leer el archivo de escaneo.\n"
 
 
 def test_jinja_is_a_base_dependency():
