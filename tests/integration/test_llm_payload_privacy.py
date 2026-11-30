@@ -12,7 +12,14 @@ from rastro import cli
 from rastro.detection.normalize import normalize_name
 
 pytestmark = pytest.mark.integration
-PRIVACY_EXCEPTIONS: dict[str, str] = {}
+_PAYMENT_METHOD = (
+    "Medio de pago de veterinaria.cobros.medio_pago, catálogo cerrado sin datos personales."
+)
+PRIVACY_EXCEPTIONS: dict[str, str] = {
+    "tarjeta": _PAYMENT_METHOD,
+    "transferencia": _PAYMENT_METHOD,
+    "efectivo": _PAYMENT_METHOD,
+}
 
 
 def test_payload_privacy(pg_url, tmp_path, record_property):
@@ -53,7 +60,8 @@ def test_payload_privacy(pg_url, tmp_path, record_property):
     record_property("name_columns", len(name_columns))
     record_property("checked_values", len(values))
     record_property("checked_name_words", len(words))
-    exposed_values = sum(value in payload for value in values)
+    record_property("exceptions", len(PRIVACY_EXCEPTIONS))
+    exposed_values = sum(value in payload for value in values - PRIVACY_EXCEPTIONS.keys())
     exposed_words = len((words & payload_words) - PRIVACY_EXCEPTIONS.keys())
     if exposed_values or exposed_words:
         pytest.fail(
