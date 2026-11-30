@@ -78,11 +78,11 @@ def test_table_serializes_schema_alias(scan: Scan) -> None:
     assert "schema_name" not in table
 
 
-def test_schema_version_is_2(scan: Scan) -> None:
+def test_schema_version_is_3(scan: Scan) -> None:
     payload = json.loads(scan.to_json())
-    assert payload["schema_version"] == "2"
+    assert payload["schema_version"] == "3"
 
-    for version in ("1", "3"):
+    for version in ("1", "2", "4"):
         payload["schema_version"] = version
         with pytest.raises(ValidationError, match="schema_version"):
             Scan.from_json(json.dumps(payload))
@@ -166,14 +166,15 @@ def test_password_not_a_field() -> None:
 
 
 def test_json_schema_file_up_to_date() -> None:
-    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v2.schema.json"
+    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v3.schema.json"
     assert json.loads(schema_path.read_text(encoding="utf-8")) == Scan.model_json_schema(
         by_alias=True
     )
 
 
-def test_v2_schema_structure():
-    schema = Scan.model_json_schema(by_alias=True)
+def test_v2_schema_file_frozen():
+    path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v2.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
     assert schema["properties"]["schema_version"]["const"] == "2"
     assert schema["$defs"]["Detector"]["enum"] == ["name", "pattern", "llm"]
     assert {"LLMSettings", "LLMSummary", "LLMReview"} <= schema["$defs"].keys()
@@ -184,3 +185,71 @@ def test_v1_schema_file_frozen():
     schema = json.loads(path.read_text(encoding="utf-8"))
     assert schema["properties"]["schema_version"]["const"] == "1"
     assert schema["$defs"]["Detector"]["enum"] == ["name", "pattern"]
+
+
+def test_v3_defaults(scan):
+    payload = json.loads(scan.to_json())
+    table = payload["tables"][0]
+    column = table["columns"][0]
+    assert table["risk"] is column["risk"] is column["dismissal"] is None
+    assert payload["recommendations"] == column["recommendations"] == []
+    assert payload["settings"]["config"] is payload["settings"]["risk_model_version"] is None
+    assert payload["summary"]["dismissed"] == 0
+    assert payload["summary"]["risk"] == dict.fromkeys(
+        ("columns", "tables"), dict.fromkeys(("critical", "high", "medium", "low"), 0),
+    )
+
+
+@pytest.fixture
+def v3_payload(scan):
+    payload = json.loads(scan.to_json())
+    table = payload["tables"][0]
+    column = table["columns"][0]
+    table["risk"] = {"score": 60, "level": "high"}
+    column.update(
+        risk={"score": 60, "level": "high", "factors": [
+            {"code": "sensitivity_high", "points": 60},
+        ]},
+        dismissal={"scope": "column", "reason": "Nombre de pieza", "marked_by": "operador",
+                   "marked_at": "2026-11-30"},
+        recommendations=["review"],
+    )
+    payload["recommendations"] = [{"id": "review", "title": "Revisa", "text": "Revisa el acceso."}]
+    payload["summary"].update(dismissed=1, risk={"columns": {"high": 1}, "tables": {"high": 1}})
+    payload["settings"].update(
+        risk_model_version="1",
+        config={"file_name": "rastro.yml", "sha256": "f" * 64, "marks": 2, "applied": 1,
+                "stale": [{"schema": "taller", "table": "piezas", "column": None}]},
+    )
+    return payload
+
+
+def test_v3_populated_roundtrip(v3_payload):
+    scan = Scan.from_json(json.dumps(v3_payload))
+    assert Scan.from_json(scan.to_json()) == scan
+    assert scan.tables[0].columns[0].risk.factors[0].points == 60
+    assert scan.tables[0].columns[0].dismissal.reason == "Nombre de pieza"
+    assert scan.settings.config.stale[0].schema_name == "taller"
+    assert scan.summary.risk.columns.high == 1
+
+
+@pytest.mark.parametrize(("path", "value", "error"), [
+    (("tables", 0, "risk", "score"), -1, "score"),
+    (("tables", 0, "columns", 0, "risk", "score"), 101, "score"),
+    (("tables", 0, "columns", 0, "risk", "level"), "unknown", "level"),
+    (("tables", 0, "columns", 0, "risk", "factors", 0, "points"), -1, "points"),
+    *((("tables", 0, "columns", 0, "dismissal", "reason"), reason, "reason")
+      for reason in ("", " ", "x" * 201)),
+    (("settings", "config", "file_name"), "folder/rastro.yml", "file_name"),
+    (("settings", "config", "file_name"), r"folder\rastro.yml", "file_name"),
+    (("settings", "config", "sha256"), "F" * 64, "sha256"),
+    (("tables", 0, "columns", 0, "recommendations"), ["unknown"], "catálogo"),
+    (("recommendations",), [{"id": "review", "title": "", "text": ""}] * 2, "duplicados"),
+])
+def test_v3_rejects_invalid_fields(v3_payload, path, value, error):
+    target = v3_payload
+    for part in path[:-1]:
+        target = target[part]
+    target[path[-1]] = value
+    with pytest.raises(ValidationError, match=error):
+        Scan.from_json(json.dumps(v3_payload))

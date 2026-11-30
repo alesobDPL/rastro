@@ -1,0 +1,105 @@
+from dataclasses import dataclass
+from datetime import date
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import ConfigDict, Field, ValidationError, field_validator
+
+from rastro.models import _ContractModel, _MarkReason
+
+_MAX_CONFIG_BYTES = 1024 * 1024
+
+
+class MarkEntry(_ContractModel):
+    model_config = ConfigDict(strict=True)
+
+    schema_name: str = Field(alias="schema")
+    table: str = Field(min_length=1)
+    column: str | None = None
+    reason: _MarkReason
+    marked_by: str | None = Field(default=None, max_length=100)
+    marked_at: date | None = None
+
+
+class RastroConfig(_ContractModel):
+    model_config = ConfigDict(strict=True)
+
+    version: Literal[1]
+    not_personal: list[MarkEntry] = Field(default_factory=list)
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def validate_version_type(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("version debe ser 1.")
+        return value
+
+
+@dataclass
+class LoadedConfig:
+    file_name: str
+    sha256: str
+    config: RastroConfig
+    duplicates: list[int]
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _parse_yaml(raw: bytes) -> object:
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ConfigError("rastro.yml: el archivo debe estar en UTF-8.") from None
+
+    try:
+        # Inspecciona eventos antes de que el cargador componga el grafo YAML.
+        for event in yaml.parse(raw):
+            if isinstance(event, yaml.AliasEvent):
+                raise ConfigError("rastro.yml: el YAML no admite alias.")
+        return yaml.safe_load(raw)
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
+        raise ConfigError("rastro.yml: el YAML no es válido.") from None
+
+
+def _validate_config(document: object) -> RastroConfig:
+    try:
+        return RastroConfig.model_validate(document)
+    except ValidationError as error:
+        location = error.errors(include_input=False, include_context=False)[0]["loc"]
+        if location == ("version",):
+            message = "version debe ser 1."
+        elif len(location) >= 2 and location[0] == "not_personal" and isinstance(location[1], int):
+            message = f"la entrada {location[1] + 1} de not_personal no es válida."
+            if location[2:] == ("reason",):
+                message = (
+                    f"la entrada {location[1] + 1} de not_personal tiene un motivo vacío "
+                    "o de más de 200 caracteres."
+                )
+        else:
+            message = "la configuración no es válida."
+        raise ConfigError(f"rastro.yml: {message}") from None
+
+
+def load_config(path: Path) -> LoadedConfig:
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(_MAX_CONFIG_BYTES + 1)
+    except OSError:
+        raise ConfigError("rastro.yml: no se pudo leer el archivo.") from None
+    if len(raw) > _MAX_CONFIG_BYTES:
+        raise ConfigError("rastro.yml: el archivo supera 1 MiB.")
+
+    config = _validate_config(_parse_yaml(raw))
+    seen = set()
+    duplicates = []
+    for index, entry in enumerate(config.not_personal, start=1):
+        key = (entry.schema_name, entry.table, entry.column)
+        if key in seen:
+            duplicates.append(index)
+        seen.add(key)
+
+    return LoadedConfig(path.name, sha256(raw).hexdigest(), config, duplicates)

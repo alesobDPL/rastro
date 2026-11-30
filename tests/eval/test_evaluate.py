@@ -372,7 +372,7 @@ def legacy_scan():
 def test_reads_v1_json(legacy_scan, tmp_path):
     text = json.dumps(legacy_scan)
     migrated = load_scan(text)
-    current = Scan.model_validate({**legacy_scan, "schema_version": "2"})
+    current = Scan.model_validate({**legacy_scan, "schema_version": "3"})
     assert migrated == load_scan(current.to_json()) == current
     labels = [_label("firma_orbital", personal=True, schema="orbita", table="bitacora_lunar")]
     assert evaluate(migrated, labels) == evaluate(current, labels)
@@ -394,7 +394,7 @@ def test_rejects_v2_fields_in_v1_and_unknown_version(legacy_scan, tmp_path, caps
     elif field == "layers":
         legacy_scan["settings"][field].append("llm")
     elif field == "schema_version":
-        legacy_scan[field] = "3"
+        legacy_scan[field] = "4"
     else:
         column[field][0]["detector"] = "llm"
 

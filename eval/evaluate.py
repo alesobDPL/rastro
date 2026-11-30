@@ -83,11 +83,27 @@ class Metrics:
 
 def load_scan(text: str) -> Scan:
     document = json.loads(text)
-    if not isinstance(document, dict) or document.get("schema_version") != "1":
+    if not isinstance(document, dict) or document.get("schema_version") not in ("1", "2"):
         return Scan.model_validate(document)
 
-    document["schema_version"] = "2"
+    version = document["schema_version"]
+    document["schema_version"] = "3"
     scan = Scan.model_validate(document)
+    if (
+        "recommendations" in scan.model_fields_set
+        or {"config", "risk_model_version"} & scan.settings.model_fields_set
+        or {"dismissed", "risk"} & scan.summary.model_fields_set
+        or any("risk" in table.model_fields_set for table in scan.tables)
+        or any(
+            {"dismissal", "risk", "recommendations"} & column.model_fields_set
+            for table in scan.tables
+            for column in table.columns
+        )
+    ):
+        raise ValueError("El escaneo histórico contiene campos de la versión 3.")
+    if version == "2":
+        return scan
+
     # model_fields_set distingue un null explícito de un campo ausente en v1.
     if (
         "llm" in scan.settings.model_fields_set
@@ -506,6 +522,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     runs = []
     unlabeled_keys = set()
     for scan in scans:
+        config = scan.settings.config
+        if config is not None and config.applied > 0:
+            print(
+                f"Aviso. Este escaneo aplicó {config.applied} marcas de rastro.yml; "
+                "no es una medición limpia.",
+                file=sys.stderr,
+            )
         metrics, keys = _evaluate(scan, labels)
         runs.append(asdict(metrics))
         unlabeled_keys.update(keys)
