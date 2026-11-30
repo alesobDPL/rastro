@@ -26,7 +26,10 @@ def dataset(pg_url):
 def scan_output(pg_url, dataset, tmp_path_factory):
     destination = tmp_path_factory.mktemp("rastro") / "scan.json"
     started = perf_counter()
-    result = runner.invoke(app, ["scan", pg_url, "-o", str(destination)])
+    args = ["scan", pg_url, "-o", str(destination)]
+    for schema in dataset.schemas:
+        args.extend(["--schema", schema.name])
+    result = runner.invoke(app, args)
     return result, destination, perf_counter() - started
 
 
@@ -37,7 +40,7 @@ def test_scan_dataset_e2e(scan_output, dataset):
     assert result.stdout == ""
     scan = Scan.from_json(destination.read_text(encoding="utf-8"))
     schemas = {table.schema_name for table in scan.tables}
-    assert {schema.name for schema in dataset.schemas} <= schemas
+    assert {schema.name for schema in dataset.schemas} == schemas
     assert scan.summary.failed_tables == 0
     assert elapsed < 120
 
