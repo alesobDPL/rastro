@@ -30,7 +30,19 @@ class TableSample:
 
 class ConnectionFailed(Exception):
     def __init__(self) -> None:
-        super().__init__("no se pudo abrir la sesión de PostgreSQL")
+        super().__init__("no se pudo abrir la sesión con la base de datos")
+
+
+class UnsupportedEngine(Exception):
+    pass
+
+
+class InvalidUrl(Exception):
+    pass
+
+
+class MissingDriver(Exception):
+    pass
 
 
 class SchemaNotFound(Exception):

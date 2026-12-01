@@ -5,8 +5,15 @@ from typing import Annotated, NoReturn
 import typer
 from typer.core import TyperCommand
 
+from rastro.connectors.factory import engine_for_url, open_connector
 from rastro.connectors.postgres import PostgresConnector
-from rastro.connectors.types import ConnectionFailed, SchemaNotFound
+from rastro.connectors.types import (
+    ConnectionFailed,
+    InvalidUrl,
+    MissingDriver,
+    SchemaNotFound,
+    UnsupportedEngine,
+)
 from rastro.llm.budget import UnknownModel, load_prices
 from rastro.llm.client import LLMCallError
 from rastro.llm.layer import BudgetExceeded, LLMOptions
@@ -49,7 +56,7 @@ app.command()(report)
 
 @app.callback()
 def main() -> None:
-    """Herramienta de escaneo de bases de datos PostgreSQL."""
+    """Herramienta de escaneo de bases de datos PostgreSQL o MySQL."""
 
 
 @app.command(cls=_ScanCommand)
@@ -85,15 +92,23 @@ def scan(
         "--no-config", help="Desactiva la lectura de rastro.yml.",
     )] = False,
 ) -> None:
-    """Escanea una base de datos PostgreSQL."""
+    """Escanea bases de datos PostgreSQL o MySQL."""
     from rastro.config import ConfigError, load_config
 
     if config is not None and no_config:
         _exit_with_error("Usa --config o --no-config, no ambos.", 2)
     if not url:
-        _exit_with_error("Falta la URL de PostgreSQL. Usa el argumento URL o RASTRO_DB_URL.", 2)
-    if not url.startswith(("postgresql://", "postgres://")):
-        _exit_with_error("La URL debe comenzar con postgresql:// o postgres://.", 2)
+        _exit_with_error(
+            "Falta la URL de PostgreSQL o MySQL. Usa el argumento URL o RASTRO_DB_URL.", 2,
+        )
+    try:
+        engine = engine_for_url(url)
+    except InvalidUrl:
+        _exit_with_error("La URL debe comenzar con postgresql://, postgres:// o mysql://.", 2)
+    except UnsupportedEngine:
+        _exit_with_error(
+            "Motor no soportado. Usa postgresql://, postgres://, mysql:// o mysql+pymysql://.", 2,
+        )
     if output is not None:
         if not output.parent.is_dir():
             _exit_with_error(
@@ -143,7 +158,7 @@ def scan(
                 client = _make_llm_client(
                     options.model, options.effort, system_prompt=SYSTEM_PROMPT
                 )
-        connector = PostgresConnector(url)
+        connector = open_connector(url, postgres=PostgresConnector)
         try:
             result = run_scan(connector, request, lambda message: typer.echo(message, err=True),
                               llm_client=client)
@@ -156,8 +171,11 @@ def scan(
             return
     except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
         _exit_with_error(str(exc), 2)
+    except MissingDriver:
+        _exit_with_error('Para MySQL instala rastro[mysql]: pip install "rastro[mysql]".', 2)
     except ConnectionFailed:
-        _exit_with_error("No se pudo conectar a PostgreSQL.", 1)
+        engine_name = "MySQL" if engine == "mysql" else "PostgreSQL"
+        _exit_with_error(f"No se pudo conectar a {engine_name}.", 1)
     except SchemaNotFound:
         _exit_with_error("No existe uno de los esquemas solicitados.", 1)
     except Exception:
