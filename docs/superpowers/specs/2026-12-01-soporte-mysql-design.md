@@ -2,7 +2,7 @@
 
 [Volver a specs](README.md) · [Hoja de ruta](../../hoja-de-ruta.md)
 
-Estado: **Propuesto** el 2026-12-01 por el subagente Opus (diseño). No autoriza el plan ni la implementación. Las decisiones marcadas *(por aprobar)* esperan al propietario; las marcadas *(decisión de Claude)* se dan por buenas al aprobar el spec si nadie las objeta.
+Estado: **Aprobado** el 2026-12-01 por el propietario, con las seis decisiones P1–P6 de §11 tal como las recomendó Opus (contrato v4; `rastro[mysql]` como extra opcional; sin `--schema` se escanea la base de la URL; MySQL ≥ 8.0 y MariaDB fuera; N9–N13 como lote de mantenimiento aparte; equivalencia de §7.8). Diseñado el 2026-12-01 por el subagente Opus. Las marcas *(por aprobar)* del texto quedan resueltas; las *(decisión de Claude)* quedan dadas por buenas. Falta el plan, que no está autorizado todavía.
 
 ## 1. Intención
 
