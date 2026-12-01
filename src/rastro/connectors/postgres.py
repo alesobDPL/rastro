@@ -1,14 +1,12 @@
-import json
 import os
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
 
 import psycopg
-from sqlalchemy import Connection, Engine, bindparam, column, create_engine, make_url, select, text
-from sqlalchemy import table as sql_table
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
-from sqlalchemy.sql import quoted_name
+from sqlalchemy import Connection, Engine, bindparam, create_engine, make_url, text
+from sqlalchemy.exc import SQLAlchemyError
 
+from rastro.connectors import sampling
 from rastro.connectors.types import (
     ColumnInfo,
     ConnectionFailed,
@@ -46,8 +44,8 @@ _CATALOG = text("""
 """).bindparams(bindparam("schemas", expanding=True))
 
 
-def table_read_error(exc: psycopg.Error | None) -> TableReadError:
-    sqlstate = exc.sqlstate if exc is not None else None
+def table_read_error(exc: BaseException | None) -> TableReadError:
+    sqlstate = exc.sqlstate if isinstance(exc, psycopg.Error) else None
     if sqlstate == "42501":
         return TableReadError("permiso denegado al leer la tabla")
     if sqlstate == "57014":
@@ -142,30 +140,20 @@ class PostgresConnector:
         return list(tables.values())
 
     def sample(self, table: TableInfo, n: int) -> TableSample:
-        names = [info.name for info in table.columns if info.sampled]
-        if not names:
+        if not any(info.sampled for info in table.columns):
             return TableSample(rows=0, values={})
 
-        relation = sql_table(
-            quoted_name(table.name, True),
-            *(column(quoted_name(name, True)) for name in names),
-            schema=quoted_name(table.schema, True),
-        )
-        values: dict[str, list[str | None]] = {name: [] for name in names}
-        rows = 0
         try:
             with self._connect() as connection:
-                for row in connection.execute(select(*relation.c).limit(n)):
-                    rows += 1
-                    for name, value in zip(names, row, strict=True):
-                        if isinstance(value, (dict, list)):
-                            value = json.dumps(value, ensure_ascii=False)
-                        values[name].append(None if value is None else str(value)[:1000])
+                return sampling.sample_table(
+                    connection,
+                    table,
+                    n,
+                    map_error=table_read_error,
+                    driver_errors=(psycopg.Error,),
+                )
         except (SQLAlchemyError, psycopg.Error, TypeError, ValueError, RecursionError) as exc:
-            original = exc.orig if isinstance(exc, DBAPIError) else exc
-            driver_error = original if isinstance(original, psycopg.Error) else None
-            raise table_read_error(driver_error) from None
-        return TableSample(rows=rows, values=values)
+            raise table_read_error(getattr(exc, "orig", exc)) from None
 
     def close(self) -> None:
         self.engine.dispose()

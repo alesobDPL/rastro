@@ -29,7 +29,7 @@ def test_cli_missing_url_exit_2(monkeypatch):
     assert "Falta la URL de PostgreSQL" in result.stderr
 
 
-@pytest.mark.parametrize("url", ["mysql://u:p@h/db", "PostgreSQL://u:p@h/db", "postgresql:db"])
+@pytest.mark.parametrize("url", ["sqlite:///x.db", "PostgreSQL://u:p@h/db", "postgresql:db"])
 def test_cli_non_postgres_exit_2(url, monkeypatch):
     connector = Mock()
     monkeypatch.setattr(cli, "PostgresConnector", connector, raising=False)

@@ -2,6 +2,7 @@ import os
 
 import psycopg
 import pytest
+from sqlalchemy import make_url
 
 
 @pytest.fixture(scope="session")
@@ -15,5 +16,25 @@ def pg_url() -> str:
             pass
     except psycopg.Error:
         pytest.skip("La base de datos PostgreSQL de pruebas no está disponible")
+
+    return url
+
+
+@pytest.fixture(scope="session")
+def mysql_url() -> str:
+    url = os.environ.get("RASTRO_TEST_MYSQL_URL")
+    if not url:
+        pytest.skip("RASTRO_TEST_MYSQL_URL no está definida")
+    try:
+        import pymysql
+    except ImportError:
+        pytest.skip("PyMySQL no está disponible")
+
+    try:
+        connect_args = make_url(url).translate_connect_args(username="user")
+        with pymysql.connect(**connect_args, connect_timeout=3):
+            pass
+    except Exception:
+        pytest.skip("La base de datos MySQL de pruebas no está disponible")
 
     return url
