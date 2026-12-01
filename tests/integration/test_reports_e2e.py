@@ -109,7 +109,7 @@ def test_metrics_match_v2(scan_output, tmp_path, capsys):
     dataset, path, _ = scan_output
     text = path.read_text(encoding="utf-8")
     v3 = load_scan(text)
-    assert v3.schema_version == "3"
+    assert v3.schema_version == "4"
     assert v3.settings.config is None or v3.settings.config.applied == 0
 
     historical = json.loads(text)

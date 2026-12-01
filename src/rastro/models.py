@@ -221,7 +221,7 @@ class Table(_ContractModel):
 
 
 class Source(_ContractModel):
-    engine: Literal["postgresql"] = Field(json_schema_extra={"type": "string"})
+    engine: Literal["postgresql", "mysql"] = Field(json_schema_extra={"type": "string"})
     host: str | None
     port: int | None
     database: str
@@ -280,7 +280,7 @@ class Summary(_ContractModel):
 
 
 class Scan(_ContractModel):
-    schema_version: Literal["3"] = Field(default="3", json_schema_extra={"type": "string"})
+    schema_version: Literal["4"] = Field(default="4", json_schema_extra={"type": "string"})
     rastro_version: str
     started_at: datetime
     finished_at: datetime
@@ -323,4 +323,4 @@ def export_json_schema(path: Path) -> None:
 
 
 if __name__ == "__main__":
-    export_json_schema(Path("schemas/scan-v3.schema.json"))
+    export_json_schema(Path("schemas/scan-v4.schema.json"))

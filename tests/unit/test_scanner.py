@@ -59,7 +59,7 @@ def test_scan_builds_contract():
     scan = run_scan(connector, settings, progress.append)
 
     assert Scan.from_json(scan.to_json()) == scan
-    assert scan.schema_version == "3"
+    assert scan.schema_version == "4"
     assert all(column.llm_review is None for table in scan.tables for column in table.columns)
     assert scan.rastro_version == __version__
     assert scan.started_at.tzinfo is UTC and scan.finished_at.tzinfo is UTC

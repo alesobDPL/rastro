@@ -36,7 +36,9 @@ def _load_scan(scan_file: Path) -> Scan:
             "El escaneo es de una versión anterior; vuelve a escanear con esta versión de Rastro.",
             2,
         )
-    if version != "3":
+    if version == "3":
+        data = {**data, "schema_version": "4"}
+    elif version != "4":
         _exit(_INVALID_JSON, 2)
     try:
         return Scan.model_validate(data)
