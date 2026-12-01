@@ -1,6 +1,6 @@
 # Plan F4 · Soporte MySQL
 
-**Estado:** **Propuesto** (2026-12-01). No aprobado. Lo redactó el subagente arquitecto; lo aprueba el propietario.
+**Estado:** **Aprobado** el 2026-12-01 por el propietario, con las seis decisiones del dictamen de Opus tal como se recomendaron: `cli.py` mantiene `PostgresConnector` como punto de sustitución y lo pasa a `open_connector`; CA8 se entiende como «sin cambiar su comportamiento» (el literal `"3"` pasa a `"4"` en las pruebas de T1 y `test_cli.py` usa `sqlite:///x.db` como URL inválida); N9 cuenta como obsoleta la marca de tabla sobre una tabla sin columnas; N10 detecta con error las claves duplicadas; N11 usa U+FFFD como marcador de bidi en Markdown; el job de MySQL en `ci.yml` queda para después de F4. Lo redactó el subagente arquitecto.
 
 **Objetivo:** `rastro scan mysql://…` escanea MySQL ≥ 8.0 con las mismas opciones que PostgreSQL y produce el contrato v4 (`source.engine = "mysql"`), con resultados equivalentes a los de Postgres sobre el dataset sintético (§7.8 del spec). Además, cerrar N9–N13 de F3 en un lote de mantenimiento aparte.
 
