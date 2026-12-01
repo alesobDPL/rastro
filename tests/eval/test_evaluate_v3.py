@@ -40,7 +40,7 @@ def v2():
 def test_v2_and_v3_metrics(v2):
     labels = [LabelRow("taller", "prototipos", "firma", "dev", True, False, "", "")]
     legacy = load_scan(json.dumps(v2))
-    current = load_scan(json.dumps({**v2, "schema_version": "3"}))
+    current = load_scan(json.dumps({**v2, "schema_version": "4"}))
     assert legacy == current
     assert evaluate(legacy, labels) == evaluate(current, labels)
     assert evaluate(current, labels).splits["dev"].tp == 1
@@ -70,7 +70,7 @@ def evaluate_file(document, tmp_path):
     (("tables", 0, "columns", 0, "recommendations"), []),
 ])
 def test_rejects_v3_fields_in_v2(v2, tmp_path, capsys, path, value):
-    assert load_scan(json.dumps(v2)).schema_version == "3"
+    assert load_scan(json.dumps(v2)).schema_version == "4"
     target = v2
     for part in path[:-1]:
         target = target[part]
@@ -81,7 +81,7 @@ def test_rejects_v3_fields_in_v2(v2, tmp_path, capsys, path, value):
 
 @pytest.mark.parametrize("applied", [0, 1])
 def test_v3_marks_keep_metrics(v2, tmp_path, capsys, applied):
-    v2["schema_version"] = "3"
+    v2["schema_version"] = "4"
     v2["settings"]["config"] = {
         "file_name": "rastro.yml", "sha256": "a" * 64, "marks": 1,
         "applied": applied, "stale": [],

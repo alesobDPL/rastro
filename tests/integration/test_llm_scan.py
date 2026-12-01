@@ -23,7 +23,7 @@ def test_full_scan_with_fake_client(pg_url, monkeypatch):
     assert plain.exit_code == result.exit_code == 0
     baseline = Scan.from_json(plain.stdout)
     scan = Scan.from_json(result.stdout)
-    assert scan.schema_version == "3" and scan.summary.failed_tables == 0
+    assert scan.schema_version == "4" and scan.summary.failed_tables == 0
     findings = [f for t in scan.tables for c in t.columns for f in c.findings
                 if f.detector == "llm"]
     assert findings and all(f.evidence in {r.value for r in LLMReason} for f in findings)

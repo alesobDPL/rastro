@@ -78,11 +78,12 @@ def test_table_serializes_schema_alias(scan: Scan) -> None:
     assert "schema_name" not in table
 
 
-def test_schema_version_is_3(scan: Scan) -> None:
+def test_schema_version_is_4(scan: Scan) -> None:
     payload = json.loads(scan.to_json())
-    assert payload["schema_version"] == "3"
+    assert payload["schema_version"] == "4"
+    assert Scan.from_json(json.dumps(payload)) == scan
 
-    for version in ("1", "2", "4"):
+    for version in ("1", "2", "3", "5"):
         payload["schema_version"] = version
         with pytest.raises(ValidationError, match="schema_version"):
             Scan.from_json(json.dumps(payload))
@@ -166,7 +167,7 @@ def test_password_not_a_field() -> None:
 
 
 def test_json_schema_file_up_to_date() -> None:
-    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v3.schema.json"
+    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "scan-v4.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     assert schema == Scan.model_json_schema(by_alias=True)
     definitions = schema["$defs"]

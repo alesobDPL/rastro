@@ -83,12 +83,16 @@ class Metrics:
 
 def load_scan(text: str) -> Scan:
     document = json.loads(text)
-    if not isinstance(document, dict) or document.get("schema_version") not in ("1", "2"):
+    if not isinstance(document, dict):
         return Scan.model_validate(document)
 
-    version = document["schema_version"]
-    document["schema_version"] = "3"
+    version = document.get("schema_version")
+    if version in ("1", "2", "3"):
+        document["schema_version"] = "4"
     scan = Scan.model_validate(document)
+    if version not in ("1", "2"):
+        return scan
+
     if (
         "recommendations" in scan.model_fields_set
         or {"config", "risk_model_version"} & scan.settings.model_fields_set
