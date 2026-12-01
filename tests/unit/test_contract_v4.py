@@ -40,7 +40,8 @@ def test_scan_rejects_versions_other_than_v4(version):
 
 def test_v4_schema_matches_serialized_model():
     expected = json.dumps(Scan.model_json_schema(by_alias=True), indent=2) + "\n"
-    assert (SCHEMAS / "scan-v4.schema.json").read_bytes() == expected.encode("utf-8")
+    actual = (SCHEMAS / "scan-v4.schema.json").read_bytes().replace(b"\r\n", b"\n")
+    assert actual == expected.encode("utf-8")
 
 
 def test_v4_schema_only_updates_version_and_engine():
