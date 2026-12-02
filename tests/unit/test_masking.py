@@ -18,7 +18,7 @@ from rastro.models import ValueKind
         ("987654321", ValueKind.PHONE, "9******21"),
         ("12345678-K", ValueKind.RUT, "1*******-K"),
         ("", ValueKind.GENERIC, ""),
-        ("N/A", ValueKind.GENERIC, "N/A"),
+        ("N/A", ValueKind.GENERIC, "***"),
         ("Ñuñoa Peñalolén", ValueKind.GENERIC, "Ñ**** P********"),
         ("12.345.678-5", ValueKind.EMAIL, "##.###.###-#"),
         ("4111 1111 1111 1111", ValueKind.PLATE, "#### #### #### ####"),
