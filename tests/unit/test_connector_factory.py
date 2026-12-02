@@ -62,11 +62,14 @@ def test_mysql_requires_pymysql_by_default(monkeypatch):
         open_connector("mysql://u:p@h/db")
 
 
-def test_mysql_uses_the_placeholder_when_driver_is_available(monkeypatch):
+def test_mysql_instantiates_connector_with_url_when_driver_is_available(monkeypatch):
     monkeypatch.setitem(sys.modules, "pymysql", Mock())
+    mysql = Mock()
+    monkeypatch.setitem(sys.modules, "rastro.connectors.mysql", Mock(MySQLConnector=mysql))
+    url = "mysql://u:p@h/db"
 
-    with pytest.raises(NotImplementedError, match="^MySQLConnector pendiente$"):
-        open_connector("mysql://u:p@h/db")
+    assert open_connector(url) is mysql.return_value
+    mysql.assert_called_once_with(url)
 
 
 def test_connection_error_message_is_neutral():
