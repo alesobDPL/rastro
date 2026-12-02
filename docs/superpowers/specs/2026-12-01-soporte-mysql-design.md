@@ -204,6 +204,7 @@ El propietario las dejó «para F4». Ninguna toca archivos del conector: `confi
 - **Mayúsculas en nombres.** `lower_case_table_names` depende del sistema del servidor; el dataset usa minúsculas y Docker corre en Linux. Se documenta.
 - **Autenticación MySQL 8.** `caching_sha2_password` sin TLS exige `cryptography`; por eso `pymysql[rsa]`.
 - **Capa IA.** El `data_type` de MySQL (`varchar(255)`) llega al prompt en vez de `text`; puede mover el veredicto de la IA. Fuera de la equivalencia; se anota.
+- **Privilegios y visibilidad** *(Propuesto, 2026-12-01; descubierto al auditar E34)*. En MySQL, `information_schema.COLUMNS` y `TABLES` solo muestran lo que la cuenta puede ver: una columna sin `SELECT` **no aparece** (no da error de lectura) y una tabla sin ningún privilegio tampoco. Un escaneo con una cuenta restringida produce un inventario parcial sin avisar; `failed_tables` no lo refleja. Con la cuenta del dataset, `permisos.restringida` aparece solo con la columna `id`. Se documenta en el README (recomendar una cuenta con `SELECT` sobre toda la base escaneada). El conector sí lanza `TableReadError` si se pide leer una columna sin permiso (CA5).
 
 ## 11. Decisiones por aprobar
 
