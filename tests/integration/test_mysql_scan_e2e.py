@@ -75,7 +75,7 @@ def test_scan_mysql_dataset_e2e(scan_output, full_scan, dataset):
     assert elapsed < 120
 
 
-def test_scan_mysql_isolates_table_permission_error(mysql_url, dataset, tmp_path):
+def test_scan_mysql_hides_columns_without_select(mysql_url, dataset, tmp_path):
     destination = tmp_path / "scan.json"
     result = runner.invoke(app, [
         "scan", mysql_url, "--no-config", "-o", str(destination),
@@ -91,10 +91,21 @@ def test_scan_mysql_isolates_table_permission_error(mysql_url, dataset, tmp_path
     assert table_keys == {("veterinaria", table.name) for table in veterinary.tables} | {
         restricted_key
     }
+
+    # MySQL oculta en information_schema las columnas sin SELECT y el inventario queda
+    # parcial sin error. test_sample_rejects_restricted_column cubre el error del conector.
+    restricted = next(
+        table for table in scan.tables if (table.schema_name, table.name) == restricted_key
+    )
+    column_names = [column.name for column in restricted.columns]
+    assert column_names == ["id"]
+
     failed_keys = {
         (table.schema_name, table.name) for table in scan.tables if table.error is not None
     }
-    assert failed_keys == {restricted_key}
+    failed_tables = scan.summary.failed_tables
+    assert not failed_keys
+    assert failed_tables == 0
 
 
 def test_scan_mysql_rejects_unknown_schema(mysql_url, tmp_path):
