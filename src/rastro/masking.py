@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from rastro.models import ValueKind
 
@@ -21,20 +22,36 @@ def _mask_digits(value: str, keep_first: int, keep_last: int) -> str:
 
 
 def _mask_generic(value: str) -> str:
-    if len(value) == 1 and value.isalnum():
-        return "*" if value.isalpha() else "#"
+    if sum(not char.isspace() for char in value) < 5:
+        return "".join(
+            char if char.isspace() else ("#" if char.isnumeric() else "*") for char in value
+        )
 
     result = []
-    in_letters = False
-    for char in value:
-        if char.isalpha() and in_letters:
+    run_start = None
+    for index, char in enumerate(value):
+        if char.isspace():
+            masked = char
+        elif char.isnumeric():
+            masked = "#"
+        elif char.isalpha() or unicodedata.category(char)[0] in "MC":
+            if run_start is None:
+                run_start = index
+            elif index == run_start + 1 and value[run_start].isalpha():
+                # El segundo carácter confirma que la racha puede conservar su inicial.
+                result[run_start] = value[run_start]
             result.append("*")
-        elif char.isdigit():
-            result.append("#")
+            continue
         else:
-            result.append(char)
-        in_letters = char.isalpha()
-    return "".join(result)
+            masked = char
+
+        result.append(masked)
+        run_start = None
+
+    masked_value = "".join(result)
+    if masked_value == value:
+        return "".join(char if char.isspace() else "*" for char in value)
+    return masked_value
 
 
 def _mask_email_part(part: str) -> str | None:
