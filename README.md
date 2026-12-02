@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **Estado: F2, capa de IA opcional (en la rama `feat/capa-ia`, aún sin fusionar a `main`).** Escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón y, si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. No escanea repositorios de código y todavía no recomienda acciones. Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) está en `feat/mysql` y queda pendiente de fusionar a `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Rastro no escanea repositorios de código. Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -69,6 +69,7 @@ TLS es opcional para Rastro. Configúralo en la URL con `ssl_ca`, `ssl_cert` y `
 ### Límites
 
 - MySQL 8.0 o superior. El entorno de desarrollo usa 8.4 LTS. MariaDB, Percona, Aurora y otros derivados quedan fuera de alcance y sin probar.
+- MySQL solo muestra en `information_schema` las tablas y columnas sobre las que la cuenta tiene privilegios. Con una cuenta de solo lectura, las columnas sin `SELECT` y las tablas sin privilegios quedan fuera del inventario. Rastro no avisa de estas omisiones ni cuenta esas tablas como fallidas. La cuenta necesita `SELECT` en todas las tablas y columnas que quieras inventariar. Si restringes esos permisos, el inventario será parcial.
 - `TABLE_ROWS` da una estimación de filas. La equivalencia prescinde de ese valor.
 - `lower_case_table_names` depende del sistema del servidor y afecta el uso de mayúsculas y minúsculas en los nombres de bases y tablas. El dataset usa nombres en minúsculas.
 - El muestreo toma las primeras filas sin `ORDER BY`. Con muestras parciales pueden cambiar las muestras enmascaradas y, en columnas límite, el veredicto.
@@ -118,7 +119,7 @@ El formato por defecto es HTML. Usa `-f md` para Markdown y `-f csv` para CSV. C
 `-o ARCHIVO` se guarda el reporte en ese archivo. Si omites `-o`, se escribe
 en la salida estándar.
 
-El reporte es una vista del JSON v3 y se genera sin conectarse a la base.
+El reporte es una vista del JSON v3 o v4 y se genera sin conectarse a la base.
 Omite las muestras enmascaradas y la evidencia de los hallazgos. Del origen
 solo muestra el motor y el nombre de la base, sin host, puerto ni usuario.
 Si tienes un JSON de una versión anterior, vuelve a generarlo con `rastro scan`.
