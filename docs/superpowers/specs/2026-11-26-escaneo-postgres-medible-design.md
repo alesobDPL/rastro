@@ -4,7 +4,7 @@
 
 Estado: **Aprobado** por el propietario el 2026-11-27 (propuesto el 2026-11-26), incluidas las decisiones de Claude marcadas en el texto y en §10.
 
-Enmienda 2026-12-02: regla genérica del enmascarador, §7.8.1. Sustituye a la fila «Genérico» de la tabla de §7.8. Las reglas G1–G3 están **Aprobadas** por el propietario (2026-12-02); la definición de las clases de carácter y las garantías está **Propuesta**.
+Enmienda 2026-12-02: regla genérica del enmascarador, §7.8.1. Sustituye a la fila «Genérico» de la tabla de §7.8. **Aprobada** por el propietario el 2026-12-02: reglas G1–G3, clases de carácter y garantías.
 
 ## 1. Intención
 
