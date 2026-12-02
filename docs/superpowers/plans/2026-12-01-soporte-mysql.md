@@ -359,6 +359,7 @@ Con las dos bases arriba y el dataset cargado (`python -m eval.dataset.load --ur
 - **DP4 · N12 y N13 en una sola tarea**, porque comparten `report.html.j2`.
 - **DP5 · base `permisos`** creada por `01-grants.sql` con permiso por columna: es la única forma de tener en MySQL una tabla visible en `information_schema` cuya lectura falla (sin `SELECT` alguno, la tabla no aparece).
 - **DP6 · `mysql.py` esqueleto en lote 0**, para que la fábrica y sus pruebas existan antes del conector; la Task 3 lo reemplaza entero.
+- **DP7 · precisiones del lote M** (**Aprobado** 2026-12-02; donde difieran de las tareas M2 y M3, mandan estas). N11: en texto y tablas del Markdown el control bidi se sustituye por U+FFFD; en los fragmentos YAML se escribe como escape `\uXXXX`, para que la marca de `rastro.yml` siga identificando la columna exacta. N12: «una sola media query» significa sin anidamiento; quedan dos hermanas, `(width < 1024px)` y `(max-width: 1024px)`, y el diseño no cambia a ningún ancho. N11 no se amplía al HTML en este lote (posible mejora posterior).
 
 ## Lotes
 
