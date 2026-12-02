@@ -4,10 +4,18 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import fields
 
+import yaml
+
 from rastro.report.view import ReportView, Risk, label
 
+_BIDI_CONTROLS = (
+    "\u200E\u200F"
+    "\u202A\u202B\u202C\u202D\u202E"
+    "\u2066\u2067\u2068\u2069"
+)
 _ESCAPES = {ord(char): "\\" + char for char in "|\x60*_<>\\[]()!#&"}
 _ESCAPES.update({ord(char): " " for char in "\n\r\t"})
+_ESCAPES.update(dict.fromkeys(map(ord, _BIDI_CONTROLS), "\uFFFD"))
 
 
 def _escape(value: object) -> str:
@@ -30,6 +38,8 @@ def _risk(risk: Risk | None) -> str:
 
 
 def _yaml_block(fragment: str) -> str:
+    if any(char in fragment for char in _BIDI_CONTROLS):
+        fragment = yaml.safe_dump(yaml.safe_load(fragment), sort_keys=False, allow_unicode=False)
     longest = max(map(len, re.findall(r"`+", fragment)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}yaml\n{fragment.rstrip(chr(10))}\n{fence}"
