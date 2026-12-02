@@ -4,6 +4,8 @@
 
 Estado: **Aprobado** por el propietario el 2026-11-27 (propuesto el 2026-11-26), incluidas las decisiones de Claude marcadas en el texto y en §10.
 
+Enmienda 2026-12-02: regla genérica del enmascarador, §7.8.1. Sustituye a la fila «Genérico» de la tabla de §7.8. Las reglas G1–G3 están **Aprobadas** por el propietario (2026-12-02); la definición de las clases de carácter y las garantías está **Propuesta**.
+
 ## 1. Intención
 
 Rastro es un CLI local que inventaría los datos personales de una base de datos para ayudar a cumplir la Ley 21.719 (vigencia prevista entre 2026 y 2027). El objetivo principal del proyecto es el portafolio y las entrevistas. Por eso la prueba de valor es una **cifra medida**: precisión y recall contra un dataset etiquetado. Esta primera funcionalidad entrega el escaneo de Postgres con las dos capas deterministas (nombre de columna y patrón de valores) y la medición de punta a punta, para que cada funcionalidad posterior muestre cuánto mejora esa cifra.
@@ -150,11 +152,69 @@ Función pura: recibe un valor y el tipo detectado, y devuelve la versión enmas
 | Teléfono | `+56 9 8765 4321` → `+56 9 **** **21` |
 | Tarjeta | `4111 1111 1111 1111` → `**** **** **** 1111` |
 | Patente | `BBCD12` → `B****2` |
-| Genérico (cualquier otro) | Conserva la primera letra de cada palabra, la puntuación y los espacios: `paciente con diabetes` → `p******* c** d*******`; los dígitos pasan a `#` |
+| Genérico (cualquier otro) | Regla de §7.8.1 (enmienda 2026-12-02): `paciente con diabetes` → `p******* c** d*******`; `O+` → `**`; `N/A` → `***` |
 
 - El JSON lleva como máximo 3 muestras enmascaradas por columna, y la evidencia de cada hallazgo también va enmascarada.
 - **Prueba de privacidad obligatoria:** una prueba de integración escanea el dataset y comprueba que ningún valor de la muestra con 4 o más caracteres aparece literalmente en el JSON resultante.
 - El enmascarado para enviar texto libre a la IA (que necesita conservar palabras) es otro problema y se diseña en F2.
+
+#### 7.8.1 Regla genérica (enmienda 2026-12-02)
+
+Se aplica al tipo genérico. También se aplica cuando un valor no calza con su tipo, y en el caso de correo que hoy ya recurre a la regla genérica. Las reglas de RUT, correo, teléfono, tarjeta y patente no cambian.
+
+**Clases de carácter.** Cada carácter `c` del valor (un punto de código de `str`) recibe una sola clase, comprobada en este orden:
+
+1. **Espacio:** `c.isspace()`. Incluye tabulador, salto de línea y los espacios Unicode.
+2. **Numérico:** `c.isnumeric()`. Incluye los dígitos ASCII, otros dígitos Unicode, fracciones como `½`, números romanos como `Ⅻ` y los ideogramas numéricos.
+3. **Letra:** `c.isalpha()`, o un carácter cuya categoría Unicode (`unicodedata.category`) empiece por `M` o por `C`:
+   - `M`: marcas combinantes;
+   - `C`: controles, formato (por ejemplo U+200B o U+202E), surrogados, uso privado y no asignados.
+4. **Otro:** todo lo demás, es decir, la puntuación y los símbolos.
+
+Se llama **carácter no espacio** a cualquier carácter que no sea de clase espacio. Una **racha** es una secuencia máxima de caracteres consecutivos de clase letra.
+
+**G1. Valor corto.** Si el valor tiene entre 1 y 4 caracteres no espacio, cada carácter no espacio se sustituye: los numéricos por `#` y todos los demás por `*`. Los espacios se conservan.
+
+**G2. Valor largo.** Si el valor tiene 5 o más caracteres no espacio:
+
+- En una racha de 2 o más caracteres cuyo primer carácter cumple `isalpha()`, se conserva ese primer carácter y el resto pasa a `*`.
+- Cualquier otra racha pasa entera a `*`. Esto incluye la letra suelta.
+- Los numéricos pasan a `#`.
+- Los espacios y los caracteres de clase otro se conservan.
+
+**G3. Ningún reemplazo.** Si tras G2 el resultado es idéntico al valor (no se sustituyó ningún carácter), cada carácter no espacio pasa a `*`.
+
+**Garantías** (deben cumplirse para todo `str` y cubrirse con pruebas):
+
+- La salida tiene la misma longitud que el valor y conserva cada espacio en su posición.
+- Cada carácter de salida es `*`, `#` o el mismo carácter de entrada. Si es el mismo, ese carácter es un espacio, es de clase otro o es el primer carácter de una racha que G2 conserva.
+- La salida no contiene caracteres numéricos ni de categoría `M` o `C`, salvo los espacios conservados.
+- **Propiedad de cambio:** `mask(v) == v` si y solo si todos los caracteres no espacio de `v` son `*`. Esto incluye la cadena vacía y la formada solo por espacios. Para cualquier otro valor, `mask(v) != v`.
+
+**Ejemplos:**
+
+| Valor | Resultado | Regla |
+| --- | --- | --- |
+| `O+` | `**` | G1 |
+| `AB+` | `***` | G1 |
+| `N/A` | `***` | G1 |
+| `O+ Rh` | `** **` | G1 |
+| `7` | `#` | G1 |
+| `Q` | `*` | G1 |
+| `12` | `##` | G1 |
+| `Juan P.` | `J*** *.` | G2 |
+| `J. Pérez` | `*. P****` | G2 |
+| `paciente con diabetes` | `p******* c** d*******` | G2 |
+| `½ taza de` | `# t*** d*` | G2 |
+| `Ju` + U+200B + `an Soto` | `J**** S***` | G2 |
+| `----------` | `**********` | G3 |
+| `+-*/+` | `*****` | G3 |
+| `#####` | `*****` | G3 |
+| (vacío) | (vacío) | sin cambio |
+| `   ` | `   ` | sin cambio |
+| `*****` | `*****` | sin cambio |
+
+El contrato JSON no cambia: `masked_samples` y `evidence` siguen siendo cadenas.
 
 ### 7.9 Contrato JSON (versión `1`)
 
