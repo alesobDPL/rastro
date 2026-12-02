@@ -1,16 +1,16 @@
 # rastro
 
-Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
+Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **Estado: F2, capa de IA opcional (en la rama `feat/capa-ia`, aún sin fusionar a `main`).** Escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón y, si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. No escanea repositorios de código y todavía no recomienda acciones. Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) está en `feat/mysql` y queda pendiente de fusionar a `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Rastro no escanea repositorios de código. Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
-- Lista las tablas y columnas de uno o varios esquemas.
+- Lista las tablas y columnas de los esquemas de PostgreSQL o las bases de MySQL que elijas.
 - Lee una muestra pequeña de cada columna (las primeras 50 filas por defecto, con consultas de solo lectura).
 - Clasifica cada columna como **personal**, **ambigua** o **no personal**, con su categoría (identificador, contacto, financiero, salud, etc.), una confianza y los detectores que la respaldan.
 - Opcional (`--llm`): una capa de IA revisa las candidatas y solo puede **subir** el estado de una columna a personal, nunca bajarlo. Sin `--llm`, nada sale de tu máquina.
-- Escribe un reporte JSON donde los valores quedan enmascarados (contrato v2, [esquema](schemas/scan-v2.schema.json); sigue leyéndose el [v1](schemas/scan-v1.schema.json)).
+- Escribe un reporte JSON donde los valores quedan enmascarados (contrato v4, [esquema](schemas/scan-v4.schema.json)).
 - Incluye un dataset sintético etiquetado y un evaluador para medir la calidad de la detección con precisión y exhaustividad.
 
 ## Instalación
@@ -22,7 +22,7 @@ pip install -e ".[dev]"
 docker compose up -d db
 ```
 
-La base de desarrollo queda en `localhost:54329` con credenciales ficticias. Rastro lee la URL de la variable de entorno `RASTRO_DB_URL` (no lee archivos `.env`; `.env.example` solo documenta el valor):
+La base de desarrollo de PostgreSQL queda en `localhost:54329` con credenciales ficticias. Para MySQL, instala el extra opcional y activa el perfil de Docker descrito en [MySQL](#mysql). Rastro lee la URL de la variable de entorno `RASTRO_DB_URL` (no lee archivos `.env`; `.env.example` solo documenta el valor):
 
 ```powershell
 $env:RASTRO_DB_URL = "postgresql://rastro:rastro_dev@localhost:54329/rastro"
@@ -39,6 +39,56 @@ rastro scan --schema ventas --schema clientes --exclude-table "ventas.log_*" --s
 ```
 
 La URL también puede venir de la variable `RASTRO_DB_URL`. El progreso sale por la salida de errores; el reporte JSON se escribe en el archivo de `-o` o, si se omite, en la salida estándar. `--exclude-table` acepta patrones tipo glob sobre `esquema.tabla`.
+
+## MySQL
+
+El soporte de MySQL se instala como extra opcional.
+
+```powershell
+pip install "rastro[mysql]"
+```
+
+Para desarrollo, levanta el perfil `mysql` desde la raíz del repositorio. La base `rastro` queda en `localhost:33069` con las credenciales ficticias de `.env.example`.
+
+```powershell
+docker compose --profile mysql up -d
+$env:RASTRO_DB_URL = "mysql://rastro:rastro_dev@localhost:33069/rastro"
+rastro scan --no-config -o mysql.json
+```
+
+Usa `RASTRO_DB_URL` para pasar la URL al escaneo. Si la pasas como argumento, la contraseña queda en el historial del shell y puede verse en la lista de procesos. Si omites `--schema`, Rastro escanea la base indicada en la URL. Puedes repetir `--schema` para elegir varias bases y usar `--exclude-table` con patrones de la forma `base.tabla`.
+
+Rastro acepta `mysql://` y `mysql+pymysql://`. Si usas `mariadb://` u otro driver para MySQL o MariaDB, como `mysql+mysqldb://`, la CLI sale con código 2 y muestra este mensaje.
+
+> Motor no soportado. Usa postgresql://, postgres://, mysql:// o mysql+pymysql://.
+
+Para una base real, usa una cuenta con permiso `SELECT` únicamente sobre las bases que vas a escanear. Para una cuenta existente puedes usar `GRANT SELECT ON base.* TO 'rastro_lector'@'localhost';`.
+
+TLS es opcional para Rastro. Configúralo en la URL con `ssl_ca`, `ssl_cert` y `ssl_key` según lo que requiera el servidor. Rastro pasa esos parámetros al driver.
+
+### Límites
+
+- MySQL 8.0 o superior. El entorno de desarrollo usa 8.4 LTS. MariaDB, Percona, Aurora y otros derivados quedan fuera de alcance y sin probar.
+- MySQL solo muestra en `information_schema` las tablas y columnas sobre las que la cuenta tiene privilegios. Con una cuenta de solo lectura, las columnas sin `SELECT` y las tablas sin privilegios quedan fuera del inventario. Rastro no avisa de estas omisiones ni cuenta esas tablas como fallidas. La cuenta necesita `SELECT` en todas las tablas y columnas que quieras inventariar. Si restringes esos permisos, el inventario será parcial.
+- `TABLE_ROWS` da una estimación de filas. La equivalencia prescinde de ese valor.
+- `lower_case_table_names` depende del sistema del servidor y afecta el uso de mayúsculas y minúsculas en los nombres de bases y tablas. El dataset usa nombres en minúsculas.
+- El muestreo toma las primeras filas sin `ORDER BY`. Con muestras parciales pueden cambiar las muestras enmascaradas y, en columnas límite, el veredicto.
+- El `data_type` que recibe la capa de IA puede variar entre motores, por ejemplo `varchar(255)` en MySQL y `text` en PostgreSQL. Eso puede cambiar el veredicto de la IA, que queda fuera de la comparación de equivalencia.
+- El muestreo aleatorio, las vistas, las rutinas, los disparadores y el tratamiento específico de columnas generadas quedan fuera del alcance.
+
+### Equivalencia con PostgreSQL
+
+Escanea el mismo dataset en PostgreSQL y MySQL con `--no-config`, sin activar la IA y con un `--sample-size` suficiente para leer cada tabla completa. Guarda los escaneos como `A.json` y `B.json` y compáralos desde la raíz del repositorio.
+
+```powershell
+python -m eval.compare A.json B.json
+```
+
+El comparador revisa los veredictos por columna y compara la precisión y la exhaustividad por partición con `eval/dataset/labels.csv`. Usa `--labels RUTA` para elegir otro CSV o `--no-labels` para omitir las métricas por partición.
+
+- `0` significa que los escaneos son equivalentes en los campos comparados.
+- `1` significa que el comparador encontró diferencias.
+- `2` indica argumentos inválidos o un error al leer o validar los archivos de escaneo o de etiquetas.
 
 ## Capa de IA (opcional)
 
@@ -69,7 +119,7 @@ El formato por defecto es HTML. Usa `-f md` para Markdown y `-f csv` para CSV. C
 `-o ARCHIVO` se guarda el reporte en ese archivo. Si omites `-o`, se escribe
 en la salida estándar.
 
-El reporte es una vista del JSON v3 y se genera sin conectarse a la base.
+El reporte es una vista del JSON v3 o v4 y se genera sin conectarse a la base.
 Omite las muestras enmascaradas y la evidencia de los hallazgos. Del origen
 solo muestra el motor y el nombre de la base, sin host, puerto ni usuario.
 Si tienes un JSON de una versión anterior, vuelve a generarlo con `rastro scan`.
@@ -183,7 +233,7 @@ Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los
 ## Desarrollo
 
 ```powershell
-pytest          # las pruebas de integración necesitan la base levantada y RASTRO_TEST_DB_URL
+pytest          # integración: base levantada y RASTRO_TEST_DB_URL (PostgreSQL) o RASTRO_TEST_MYSQL_URL (MySQL)
 ruff check .
 ```
 
