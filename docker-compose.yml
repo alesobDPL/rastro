@@ -12,3 +12,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+  mysql:
+    image: mysql:8.4
+    ports: ["33069:3306"]
+    profiles: ["mysql"]
+    environment:
+      MYSQL_DATABASE: rastro
+      MYSQL_USER: rastro
+      MYSQL_PASSWORD: ${RASTRO_MYSQL_PASSWORD:-rastro_dev}
+      MYSQL_ROOT_PASSWORD: ${RASTRO_MYSQL_ROOT_PASSWORD:-rastro_root_dev}
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
