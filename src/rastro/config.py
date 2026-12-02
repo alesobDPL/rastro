@@ -1,3 +1,4 @@
+from collections.abc import Hashable
 from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
@@ -23,9 +24,9 @@ _MAX_CONFIG_BYTES = 1024 * 1024
 class MarkEntry(_ContractModel):
     model_config = ConfigDict(strict=True)
 
-    schema_name: str = Field(alias="schema")
+    schema_name: str = Field(alias="schema", min_length=1)
     table: str = Field(min_length=1)
-    column: str | None = None
+    column: str | None = Field(default=None, min_length=1)
     reason: _MarkReason
     marked_by: str | None = Field(default=None, max_length=100)
     marked_at: date | None = None
@@ -57,6 +58,26 @@ class ConfigError(Exception):
     pass
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    def compose_mapping_node(self, anchor):
+        node = super().compose_mapping_node(anchor)
+        # Revisa las claves propias antes de que PyYAML incorpore las de una fusión.
+        seen = set()
+        merge_key = object()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                key = merge_key
+            elif key_node.tag == "tag:yaml.org,2002:value":
+                key = key_node.value
+            else:
+                key = self.construct_object(key_node, deep=True)
+            if isinstance(key, Hashable):
+                if key in seen:
+                    raise ConfigError("rastro.yml: el YAML tiene claves duplicadas.")
+                seen.add(key)
+        return node
+
+
 def _parse_yaml(raw: bytes) -> object:
     try:
         raw.decode("utf-8")
@@ -68,7 +89,7 @@ def _parse_yaml(raw: bytes) -> object:
         for event in yaml.parse(raw):
             if isinstance(event, yaml.AliasEvent):
                 raise ConfigError("rastro.yml: el YAML no admite alias.")
-        return yaml.safe_load(raw)
+        return yaml.load(raw, Loader=_UniqueKeyLoader)
     except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
         raise ConfigError("rastro.yml: el YAML no es válido.") from None
 
@@ -124,7 +145,7 @@ def apply_marks(tables: list[Table], loaded: LoadedConfig) -> ConfigSettings:
     for table in tables:
         table_key = (table.schema_name, table.name, None)
         table_mark = marks.get(table_key)
-        if table_mark is not None:
+        if table_mark is not None and table.columns:
             applied.add(table_key)
         for column in table.columns:
             column_key = (table.schema_name, table.name, column.name)
