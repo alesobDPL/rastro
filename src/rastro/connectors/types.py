@@ -50,6 +50,10 @@ class SchemaNotFound(Exception):
         super().__init__(f"no existe el esquema {schema!r}")
 
 
+class CatalogReadError(Exception):
+    pass
+
+
 class TableReadError(Exception):
     pass
 

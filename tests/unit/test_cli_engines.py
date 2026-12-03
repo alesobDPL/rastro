@@ -89,3 +89,33 @@ def test_scan_help_names_both_engines():
 
     assert result.exit_code == 0
     assert "PostgreSQL o MySQL" in result.output
+
+
+def test_scan_reports_mysql_tls_file_error(tmp_path):
+    from urllib.parse import urlencode
+
+    pytest.importorskip("pymysql")
+    tls_dir = tmp_path / "TLS-PATH-SENTINEL"
+    tls_dir.mkdir()
+    query = urlencode({"ssl_ca": tls_dir / "ca.pem"})
+    url = f"mysql://u:{PASSWORD}@127.0.0.1:1/db?{query}"
+
+    result = runner.invoke(cli.app, ["scan", url, "--no-config"])
+
+    assert_scan_error(result, 1, "No se pudo conectar a MySQL.", url)
+    assert tls_dir.name not in result.output
+
+
+@pytest.mark.parametrize("reason", ["permiso denegado", "la consulta superó el tiempo máximo"])
+def test_scan_reports_mysql_catalog_error_and_closes_connector(monkeypatch, reason):
+    from rastro.connectors.types import CatalogReadError
+
+    connector = Mock()
+    connector.list_tables.side_effect = CatalogReadError(reason)
+    monkeypatch.setattr(cli, "open_connector", Mock(return_value=connector))
+    url = f"mysql://u:{PASSWORD}@h/db"
+
+    result = runner.invoke(cli.app, ["scan", url, "--no-config"])
+
+    assert_scan_error(result, 1, f"No se pudo leer el catálogo de MySQL: {reason}.", url)
+    connector.close.assert_called_once_with()
