@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from rastro.connectors import sampling
 from rastro.connectors.types import (
+    CatalogReadError,
     ColumnInfo,
     ConnectionFailed,
     SchemaNotFound,
@@ -110,15 +111,16 @@ class MySQLConnector:
     def _connect(self) -> Connection:
         try:
             return self.engine.connect()
-        except (SQLAlchemyError, pymysql.err.Error, TypeError, ValueError):
+        except (SQLAlchemyError, pymysql.err.Error, OSError, TypeError, ValueError):
             raise ConnectionFailed() from None
 
     def list_tables(
         self, schemas: Sequence[str] = (), exclude: Sequence[str] = ()
     ) -> list[TableInfo]:
         tables: dict[tuple[str, str], TableInfo] = {}
+        session = self._connect()
         try:
-            with self._connect() as connection:
+            with session as connection:
                 existing = set(connection.scalars(_SCHEMAS))
                 database = self.engine.url.database
                 if schemas:
@@ -150,8 +152,22 @@ class MySQLConnector:
                                 is_text,
                             )
                         )
-        except (SQLAlchemyError, pymysql.err.Error, ValueError):
-            raise ConnectionFailed() from None
+        except (SQLAlchemyError, pymysql.err.Error, ValueError) as exc:
+            original = getattr(exc, "orig", None) if isinstance(exc, SQLAlchemyError) else exc
+            code = (
+                original.args[0]
+                if isinstance(original, pymysql.err.Error) and original.args
+                else None
+            )
+            if type(code) is not int:
+                raise CatalogReadError("error desconocido") from None
+            if 2000 <= code <= 2999:
+                raise ConnectionFailed() from None
+            if code in (1142, 1143, 1044):
+                raise CatalogReadError("permiso denegado") from None
+            if code == 3024:
+                raise CatalogReadError("la consulta superó el tiempo máximo") from None
+            raise CatalogReadError(f"error del servidor (código {code})") from None
         return list(tables.values())
 
     def sample(self, table: TableInfo, n: int) -> TableSample:

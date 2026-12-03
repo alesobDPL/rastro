@@ -8,6 +8,7 @@ from typer.core import TyperCommand
 from rastro.connectors.factory import engine_for_url, open_connector
 from rastro.connectors.postgres import PostgresConnector
 from rastro.connectors.types import (
+    CatalogReadError,
     ConnectionFailed,
     InvalidUrl,
     MissingDriver,
@@ -109,6 +110,7 @@ def scan(
         _exit_with_error(
             "Motor no soportado. Usa postgresql://, postgres://, mysql:// o mysql+pymysql://.", 2,
         )
+    engine_name = "MySQL" if engine == "mysql" else "PostgreSQL"
     if output is not None:
         if not output.parent.is_dir():
             _exit_with_error(
@@ -174,8 +176,9 @@ def scan(
     except MissingDriver:
         _exit_with_error('Para MySQL instala rastro[mysql]: pip install "rastro[mysql]".', 2)
     except ConnectionFailed:
-        engine_name = "MySQL" if engine == "mysql" else "PostgreSQL"
         _exit_with_error(f"No se pudo conectar a {engine_name}.", 1)
+    except CatalogReadError as exc:
+        _exit_with_error(f"No se pudo leer el catálogo de {engine_name}: {exc}.", 1)
     except SchemaNotFound:
         _exit_with_error("No existe uno de los esquemas solicitados.", 1)
     except Exception:
