@@ -84,3 +84,21 @@ def test_scan_help_describes_config_options():
     assert "--no-config" in result.stdout
     assert "Lee las marcas" in result.stdout
     assert "Desactiva la lectura" in result.stdout
+
+
+@pytest.mark.parametrize("tag", ["bool", "timestamp"])
+def test_invalid_yaml_tag_fails_before_connecting(monkeypatch, tmp_path, tag):
+    factory = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(cli, "PostgresConnector", factory)
+    secret = "centinela-privado"
+    path = tmp_path / "opciones.yml"
+    path.write_text(f"version: !!{tag} {secret}\n", encoding="utf-8")
+
+    result = invoke_scan("--config", path)
+
+    factory.assert_not_called()
+    assert result.exit_code == 2
+    assert result.stderr.strip() == "rastro.yml: el YAML no es válido."
+    assert not result.stdout
+    assert secret not in result.stderr
+    assert "Traceback" not in result.stderr
