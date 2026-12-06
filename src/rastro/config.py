@@ -90,7 +90,9 @@ def _parse_yaml(raw: bytes) -> object:
             if isinstance(event, yaml.AliasEvent):
                 raise ConfigError("rastro.yml: el YAML no admite alias.")
         return yaml.load(raw, Loader=_UniqueKeyLoader)
-    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
+    except ConfigError:
+        raise
+    except Exception:
         raise ConfigError("rastro.yml: el YAML no es válido.") from None
 
 
