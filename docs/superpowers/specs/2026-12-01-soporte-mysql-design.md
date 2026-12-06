@@ -89,7 +89,7 @@ El escáner, la detección, el enmascarado (`scanner.py` aplica `mask` a muestra
 
 - `URL` (o `RASTRO_DB_URL`) acepta `postgresql://`, `postgres://` y `mysql://`. `mysql+pymysql://` también se acepta; cualquier otro driver (`mysql+mysqldb://`, `mariadb://`) responde exit 2 con «Motor no soportado» *(decisión de Claude)*.
 - Mensajes neutrales al motor: «No se pudo conectar a MySQL.» / «…a PostgreSQL.»; la ayuda dice «PostgreSQL o MySQL». `ConnectionFailed` deja de nombrar PostgreSQL en su texto.
-- Si falla la lectura del catálogo: «No se pudo leer el catálogo de MySQL: <motivo>.» (exit 1). *(Enmienda aprobada el 2026-12-06, por E41.)*
+- Si falla la lectura del catálogo: «No se pudo leer el catálogo de MySQL: <motivo>.» / «…de PostgreSQL: <motivo>.» (exit 1). *(Enmienda aprobada el 2026-12-06, por E41 y E42.)*
 - Si falta el driver: exit 2 con «Para MySQL instala rastro[mysql]» (si P2 se aprueba como extra). La importación de `pymysql` es perezosa: `rastro scan postgresql://…` no la necesita.
 
 ### 7.3 Conector MySQL · conexión
