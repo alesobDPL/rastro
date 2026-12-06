@@ -92,6 +92,7 @@ rastro scan [URL] [-o salida.json] [--schema NOMBRE]... [--exclude-table PATRÓN
 - Cada valor se convierte a texto y se recorta a 1.000 caracteres en memoria.
 - Si una tabla falla (permiso denegado, timeout), se registra en su campo `error` con un mensaje sin valores y el escaneo sigue.
 - Los valores solo viven en memoria durante el escaneo. No se escriben a disco ni a logs.
+- Un error al consultar el catálogo, con la sesión ya abierta, lanza `CatalogReadError`: SQLSTATE 42501 → «permiso denegado»; 57014 → «la consulta superó el tiempo máximo»; otro SQLSTATE S → «error del servidor (código S)»; sin SQLSTATE o con uno que no sea de cinco caracteres `[0-9A-Z]` → «error desconocido». La clase 08, la familia 57P y `psycopg.OperationalError` sin SQLSTATE (conexión perdida) siguen siendo `ConnectionFailed`. Nunca se muestra el texto del servidor. La CLI responde «No se pudo leer el catálogo de PostgreSQL: <motivo>.» (exit 1). *(Enmienda aprobada el 2026-12-06, por E42.)*
 
 ### 7.4 Capa 1: nombre de columna
 
