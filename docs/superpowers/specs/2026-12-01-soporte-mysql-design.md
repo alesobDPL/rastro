@@ -89,6 +89,7 @@ El escáner, la detección, el enmascarado (`scanner.py` aplica `mask` a muestra
 
 - `URL` (o `RASTRO_DB_URL`) acepta `postgresql://`, `postgres://` y `mysql://`. `mysql+pymysql://` también se acepta; cualquier otro driver (`mysql+mysqldb://`, `mariadb://`) responde exit 2 con «Motor no soportado» *(decisión de Claude)*.
 - Mensajes neutrales al motor: «No se pudo conectar a MySQL.» / «…a PostgreSQL.»; la ayuda dice «PostgreSQL o MySQL». `ConnectionFailed` deja de nombrar PostgreSQL en su texto.
+- Si falla la lectura del catálogo: «No se pudo leer el catálogo de MySQL: <motivo>.» (exit 1). *(Enmienda aprobada el 2026-12-06, por E41.)*
 - Si falta el driver: exit 2 con «Para MySQL instala rastro[mysql]» (si P2 se aprueba como extra). La importación de `pymysql` es perezosa: `rastro scan postgresql://…` no la necesita.
 
 ### 7.3 Conector MySQL · conexión
@@ -139,6 +140,7 @@ Clasificación de tipos, elegida para reproducir la de Postgres (`typcategory` S
 
 - Igual que Postgres: `SELECT <columnas muestreadas> FROM <esquema>.<tabla> LIMIT n`, identificadores citados por el dialecto (acentos graves), sin `ORDER BY`. Valores: `str(value)[:1000]`, `None` se conserva, JSON llega como texto desde el servidor. Esta parte vive en el módulo común (§6.2).
 - Errores del driver por código, sin el texto del servidor (que trae usuario y host): 1142/1143/1044 → «permiso denegado al leer la tabla»; 3024 → «la consulta superó el tiempo máximo»; otro → «error al leer la tabla (código N)». Los errores de conexión (incluido 1045) → `ConnectionFailed` con el mensaje genérico.
+- Los errores de archivo de TLS (`OSError` al preparar `ssl_ca`, `ssl_cert` o `ssl_key`) → `ConnectionFailed`. Un error al consultar el catálogo, con la sesión ya abierta, → `CatalogReadError`: 1142/1143/1044 → «permiso denegado»; 3024 → «la consulta superó el tiempo máximo»; otro código N → «error del servidor (código N)»; sin código → «error desconocido». Los códigos de cliente 2000–2999 (conexión perdida) siguen siendo `ConnectionFailed`. *(Enmienda aprobada el 2026-12-06, por E41.)*
 
 ### 7.6 Dataset en MySQL
 
