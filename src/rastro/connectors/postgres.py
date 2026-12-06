@@ -1,4 +1,5 @@
 import os
+import re
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
 
@@ -8,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from rastro.connectors import sampling
 from rastro.connectors.types import (
+    CatalogReadError,
     ColumnInfo,
     ConnectionFailed,
     SchemaNotFound,
@@ -100,8 +102,9 @@ class PostgresConnector:
         self, schemas: Sequence[str] = (), exclude: Sequence[str] = ()
     ) -> list[TableInfo]:
         tables: dict[tuple[str, str], TableInfo] = {}
+        session = self._connect()
         try:
-            with self._connect() as connection:
+            with session as connection:
                 existing = set(connection.scalars(_SCHEMAS))
                 if schemas:
                     for schema in schemas:
@@ -135,8 +138,21 @@ class PostgresConnector:
                                 row.is_text,
                             )
                         )
-        except (SQLAlchemyError, psycopg.Error, ValueError):
-            raise ConnectionFailed() from None
+        except (SQLAlchemyError, psycopg.Error, ValueError) as exc:
+            original = getattr(exc, "orig", None) if isinstance(exc, SQLAlchemyError) else exc
+            sqlstate = original.sqlstate if isinstance(original, psycopg.Error) else None
+            if sqlstate == "42501":
+                raise CatalogReadError("permiso denegado") from None
+            if sqlstate == "57014":
+                raise CatalogReadError("la consulta superó el tiempo máximo") from None
+            if sqlstate is None and isinstance(original, psycopg.OperationalError):
+                raise ConnectionFailed() from None
+            if isinstance(sqlstate, str):
+                if sqlstate.startswith(("08", "57P")):
+                    raise ConnectionFailed() from None
+                if re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+                    raise CatalogReadError(f"error del servidor (código {sqlstate})") from None
+            raise CatalogReadError("error desconocido") from None
         return list(tables.values())
 
     def sample(self, table: TableInfo, n: int) -> TableSample:

@@ -119,3 +119,18 @@ def test_scan_reports_mysql_catalog_error_and_closes_connector(monkeypatch, reas
 
     assert_scan_error(result, 1, f"No se pudo leer el catálogo de MySQL: {reason}.", url)
     connector.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("reason", ["permiso denegado", "la consulta superó el tiempo máximo"])
+def test_scan_reports_postgres_catalog_error_and_closes_connector(monkeypatch, reason):
+    from rastro.connectors.types import CatalogReadError
+
+    connector = Mock()
+    connector.list_tables.side_effect = CatalogReadError(reason)
+    monkeypatch.setattr(cli, "open_connector", Mock(return_value=connector))
+    url = f"postgresql://u:{PASSWORD}@h/db"
+
+    result = runner.invoke(cli.app, ["scan", url, "--no-config"])
+
+    assert_scan_error(result, 1, f"No se pudo leer el catálogo de PostgreSQL: {reason}.", url)
+    connector.close.assert_called_once_with()

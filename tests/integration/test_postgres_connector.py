@@ -172,3 +172,41 @@ def test_exclude_glob(admin: psycopg.Connection, connector: PostgresConnector) -
         and not table.schema.startswith("pg_toast")
         for table in tables
     )
+
+
+def test_catalog_permission_error_is_sanitized(
+    admin: psycopg.Connection, reader: PostgresConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rastro.connectors import postgres
+    from rastro.connectors.types import CatalogReadError
+
+    admin.execute("CREATE TABLE rastro_test_conn.denied (id integer)")
+    monkeypatch.setattr(postgres, "_SCHEMAS", text("SELECT 'x' FROM rastro_test_conn.denied"))
+
+    with pytest.raises(CatalogReadError) as caught:
+        reader.list_tables()
+
+    assert str(caught.value) == "permiso denegado"
+    output = "".join(traceback.format_exception(caught.value))
+    for detail in ("permission denied", SCHEMA, "denied", READER_PASSWORD):
+        assert detail not in output
+
+
+def test_catalog_timeout_is_sanitized(pg_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rastro.connectors import postgres
+    from rastro.connectors.types import CatalogReadError
+
+    monkeypatch.setattr(
+        postgres,
+        "_SCHEMAS",
+        text("SELECT n.nspname FROM pg_catalog.pg_namespace AS n, pg_catalog.pg_sleep(1)"),
+    )
+    connector = PostgresConnector(pg_url, statement_timeout_ms=50)
+    try:
+        with pytest.raises(CatalogReadError) as caught:
+            connector.list_tables()
+    finally:
+        connector.close()
+
+    assert str(caught.value) == "la consulta superó el tiempo máximo"
+    assert "canceling statement" not in "".join(traceback.format_exception(caught.value))
