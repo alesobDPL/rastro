@@ -2,8 +2,11 @@
 
 Estado: **Aprobado** el 2026-12-06. El propietario decidió DN-1 (aislar el estado de Semgrep), DN-2 (leer `$K` si P6 lo exige) y DN-3 (aceptar y documentar las exclusiones por defecto si P11 las confirma), las tres como las recomienda el plan, y autorizó instalar Semgrep 1.188.0 en `.venv`. Las decisiones de margen DP1–DP12 las aprobó Claude según la instrucción del propietario para F5. Redactado como Propuesto el 2026-12-06 por el subagente Opus.
 
+**Enmienda 1 (spike): Aprobada** por el propietario el 2026-12-07 (redactada como Propuesta por el subagente Opus el 2026-12-06; los marcadores «(enmienda 1, Propuesta)» de abajo se leen como Aprobados). Aplica la Opción A, aprobada por el propietario el 2026-12-06, a T1, T5, T6, T7, T11 y T15 y a las secciones transversales afectadas. Cada cambio va marcado «(enmienda 1, Propuesta)». El texto que sustituye sigue en el historial de git (commit `a13ed31`). Spec: §15.
+
 - **Objetivo:** `rastro scan-code RUTA` localiza datos personales que llegan a logs y a SDKs de terceros en Python y JavaScript/TypeScript, entrega un `CodeScan` v1 sin código fuente, se mide contra un repo de ejemplo sembrado y aparece en los reportes de F3.
 - **Arquitectura:** Semgrep CE solo localiza el sumidero y liga cada argumento como `$ARG` (enfoque A, D10). rastro lee únicamente el rango de bytes de `$ARG`, extrae nombres con un tokenizador propio y los clasifica con `detect_column` de F1 (umbral 0,6), con `--inventory` y la regla de objetos completos. Nada del texto de Semgrep ni del código llega a la salida.
+  - *(enmienda 1, Propuesta)* CE no da la ubicación de `$ARG`. Las reglas interpolan el argumento en `message` (`'$ARG'` en JS y `'$K|$ARG'` en Python) y el extractor lee ese texto en memoria. rastro ya no lee el código fuente. `nosemgrep_ignored` sale de dos corridas.
 - **Stack:** Python ≥ 3.11, Typer, Pydantic 2, Jinja2, PyYAML, Semgrep CE (extra `rastro[code]`), pytest y ruff.
 - **Spec:** [2026-12-06-escaneo-codigo-semgrep-design.md](../specs/2026-12-06-escaneo-codigo-semgrep-design.md) (Aprobado 2026-12-06). D1–D9 están aprobadas y D10–D15 resueltas. Este plan no las reabre.
 
@@ -16,6 +19,7 @@ Estado: **Aprobado** el 2026-12-06. El propietario decidió DN-1 (aislar el esta
   - Si el sandbox impide ejecutarlo (sin red o sin escritura en el home), las pruebas con la marca `semgrep` se saltan en Codex.
   - En ese caso las corren Claude en Windows y la CI en Linux. El encargo debe informar qué pruebas se saltaron.
 - **Privacidad:** ningún texto de código fuente, literal, línea, mensaje de Semgrep ni ruta absoluta sale en el JSON, la salida estándar, stderr, los reportes ni los informes de Codex. Solo salen nombres normalizados que validan `^[a-z0-9_]{1,64}$`.
+  - *(enmienda 1, Propuesta)* `extra.message` **sí se lee**, porque es el texto del argumento, pero solo como entrada del extractor y en memoria. Se trata como código fuente: nunca va a logs, excepciones, `repr`, `CodeScan`, consola ni informes. Los `errors[].message` de Semgrep citan código: nunca se leen ni se reenvían. De ellos solo se usan la ruta y el tipo.
 - **Suite y contrato existentes:**
   - Sin cambios en `src/rastro/models.py`, `schemas/scan-v*.schema.json` ni las pruebas existentes.
   - La única prueba de apoyo que cambia es `tests/conftest.py`: la tarea T3 le agrega un fixture.
@@ -41,18 +45,21 @@ Estado: **Aprobado** el 2026-12-06. El propietario decidió DN-1 (aislar el esta
 Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 
 1. **Fuga de texto:**
-   - `runner` descarta `extra.lines`, `message`, `abstract_content`, `fix` y el texto de `errors[]`.
+   - `runner` descarta `extra.lines`, `abstract_content`, `fix` y el texto de `errors[]`.
+   - *(enmienda 1, Propuesta)* `extra.message` solo se pasa al extractor dentro de la misma iteración. No se guarda en `RawMatch` ni en otra estructura, no se cachea y nunca forma parte de una excepción.
    - Ninguna excepción ni mensaje incluye código, stderr de Semgrep o rutas absolutas.
    - `names` sale solo de identificadores normalizados.
 2. **Subproceso:**
    - Se llama con una lista de argumentos, sin shell, con `cwd` en un temporal propio.
    - `--config` es siempre la ruta absoluta de las reglas empaquetadas y nunca `auto`.
    - El entorno se sanea según §7.3 (y DN-1 si se aprueba). Hay un tiempo máximo global.
-3. **Lectura de rangos:**
+3. **Texto de argumentos y rutas** *(enmienda 1, Propuesta: rastro ya no lee rangos del archivo)*:
    - Toda ruta se resuelve y debe quedar dentro de la raíz.
-   - Se rechazan los enlaces simbólicos, incluido un directorio padre que sea enlace.
-   - El tope es de 4 KB.
-   - El texto vive solo en memoria.
+   - Se descartan los resultados en enlaces simbólicos, incluido un directorio padre que sea enlace.
+   - El mensaje se trunca a 4096 caracteres.
+   - El texto vive solo en memoria y no se cachea.
+   - Las excepciones del runner se lanzan `from None` y con argumentos fijos.
+   - `TMP`/`TEMP` no se redirigen.
 4. **Reportes:**
    - Hay autoescape y ningún `|safe` sobre datos.
    - Markdown se escapa con `_escape` de F3, y el CSV con `_safe_cell` contra inyección de fórmulas.
@@ -70,7 +77,30 @@ Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 
 ## Resultados del spike
 
-**Pendiente.** Claude anota aquí y en la bitácora las respuestas a P1–P14 (T1) después de confirmarlas en Windows. Hasta entonces, ningún encargo del lote 1 se lanza.
+**Resultados medidos (2026-12-06, Windows, Semgrep CE 1.188.0; Claude los corrió con `--basetemp` corto).** Estado de las **consecuencias para el diseño: Pendiente de decisión del propietario** (hallazgo de nivel «alta de F5»: `$ARG` sin ubicación). Ningún encargo del lote 1 se lanza hasta decidir.
+
+*(enmienda 1, Propuesta)* El propietario decidió el 2026-12-06 la **Opción A** (Aprobada): interpolación en `message`, dos corridas para `nosemgrep` y sin redirigir `TMP`. Su aplicación es la enmienda 1 (spec §15). El lote 1 se lanza cuando se apruebe la enmienda y la ronda 1 de T1 confirme P15 y P16.
+
+| # | Resultado observado |
+| --- | --- |
+| P1 | OK. Versión 1.188.0. |
+| P2 | OK. Claves `results`, `errors`, `paths`. |
+| P3 | OK. Códigos 0; **0 conexiones** con proxy cerrado y con proxy que cuenta; resultados idénticos. |
+| P4 | **FALLA (rompe el diseño).** Semgrep CE no emite `extra.metavars` (el JSON de CE no lo incluye). `extra` trae solo `message`, `metadata`, `severity`, `fingerprint` («requires login»), `lines` («requires login»), `validation_state`, `engine_kind`. Cada resultado trae `start`/`end` (línea, columna, offset) de **toda la llamada**, no de `$ARG`. |
+| P5 | Con mensaje fijo, 3 argumentos de una llamada dan **1** resultado (deduplicación por rango). Con `$ARG` dentro de `message`, dan 3. |
+| P6 | **FALLA** por lo mismo que P4: sin `metavars` no hay ligadura de `$ARG` ni de `$K`. |
+| P7 | `def (:` **no** es un error de parseo (tolerado, 0 errores, cuenta en `paths.scanned`): fixture inválido. Un error real (cadena sin cerrar) sale en `errors[]` como `{code:3, level:"warn", type:["PartialParsing",[spans]], message:"Syntax error at line <ruta>:1: <texto de código>"}`. **El `message` contiene código fuente**: el runner nunca debe reenviarlo. |
+| P8 | Códigos (0 con hallazgos, 0 sin hallazgos, 7 con `--config` inexistente). |
+| P9 | Sin `--disable-nosem`: 0 resultados; con él: 1. **No existe `extra.is_ignored`**. `nosemgrep_ignored` se obtiene con dos corridas (con y sin `--disable-nosem`, diferencia de hallazgos). |
+| P10 | `results[].path` absoluto, separador `\` en Windows. |
+| P11 | Sin Git solo se analiza `app/z.py` (`tests/` y `node_modules/` excluidos por defecto: DN-3 confirmada). Con Git: archivos versionados y sin versionar sí; el ignorado por `.gitignore` no. |
+| P12 | `semgrep --test --config <reglas> <objetivos>` funciona con el directorio de objetivos aparte. |
+| P13 | Sin redirigir, Semgrep escribe `.semgrep/semgrep.log` y `.semgrep/settings.yml` en HOME. Con `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` se respetan y HOME queda vacío; un `api_token` falso en `settings.yml` → 0 conexiones. DN-1 queda confirmada. |
+| P14 | ≈ 4,8 s por escaneo trivial. |
+
+**Hallazgo adicional de Windows (afecta al runner, no es un fallo de F5):** con `TMP` de ≥ ~86 caracteres Semgrep sale con código 2 y «Unix_error … socketpair» (límite de 108 bytes de un socket AF_UNIX). Con ≤ 76 caracteres funciona. El arnés del spike redirigía `TMP` a `tmp_path/temp` (ruta larga de pytest), por eso 12 de 14 sondeos fallaron en la primera corrida. **Diseño del runner:** no redirigir `TMP`/`TEMP`; si hace falta un directorio privado, usar una ruta corta; y traducir «código 2 + socketpair» a un mensaje accionable.
+
+**Alternativa validada para el hallazgo P4/P6 (Propuesta, no aprobada):** la interpolación de metavariables en `message`. Con `message: '$ARG'` el mensaje trae el texto del argumento; con `message: '$K|$ARG'` en la regla de argumentos con nombre, trae `rut|cliente.rut`. Probado con argumentos de más de 600 caracteres, multilínea y con `ñ`/`é`: sin truncar. Los argumentos idénticos dentro de la misma llamada se deduplican (inofensivo). La regla posicional no liga argumentos con nombre; la de `$K=$ARG` sí.
 
 ---
 
@@ -138,6 +168,61 @@ Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 | P6: `$ARG` no incluye la clave y `$K` sí trae ubicación | Se sigue. Leer el rango de `$K` es DN-2 | El propietario (DN-2) |
 | P9 sin `extra.is_ignored` | Pausa de T6: no hay forma de contar `nosemgrep_ignored` sin leer más código que los rangos de `$ARG` | Opus y el propietario |
 | P13: Semgrep no respeta las variables de archivos | DN-1 pasa a la alternativa (redirigir `HOME`/`USERPROFILE`/`XDG_CONFIG_HOME` solo para el subproceso) | El propietario (DN-1) |
+
+*(enmienda 1, Propuesta)* Las filas de P4 (sin ubicación de `$ARG`), P6 y P9 (sin `is_ignored`) quedaron resueltas por la opción A del propietario (2026-12-06, Aprobada): mensaje interpolado y dos corridas. Desde la ronda 1 rige la tabla de política de abajo.
+
+#### Ronda 1 de T1 *(enmienda 1, Propuesta)*
+
+El spike queda como **prueba permanente** del comportamiento de CE en el que se apoya la Opción A. El encargo va a Codex con el mismo archivo único (`tests/semgrep/test_spike.py`). Corrige H2–H4 de la revisión y agrega P15 y P16.
+
+- **Arnés (H2):**
+  - No redirigir `TMP`, `TEMP` ni `TMPDIR` en ninguna prueba: el subproceso los hereda.
+  - Las pruebas que cambian `HOME`/`USERPROFILE`/`XDG_CONFIG_HOME` (P13) no tocan las variables de temporales.
+  - Los objetivos y las reglas siguen en `tmp_path`, porque su longitud no afecta.
+  - Las pruebas pasan con el `basetemp` por defecto en Windows, sin `--basetemp`.
+- **P4 (H4), ahora registra lo que da CE:**
+  - El resultado trae `start`/`end` con `line`, `col` y `offset` de la llamada.
+  - `"metavars" not in extra`.
+  - Con la regla `message: '$ARG'`, `extra.message == "cliente.email"` sobre el archivo con CRLF y `# ñandú café`.
+  - Si una versión futura trae `metavars`, la prueba falla a propósito para revisar la enmienda.
+- **P5:** con `message: '$ARG'`, `logger.info("%s %s", rut, email)` da exactamente 3 resultados y el conjunto de mensajes es `{'"%s %s"', 'rut', 'email'}`. Con un mensaje fijo da 1, que se registra como dato.
+- **P6 (H4):**
+  - Con `pattern: $L.info(..., $K=$ARG, ...)` y `message: '$K|$ARG'`, `log.info("evt", rut=r)` da un mensaje `rut|r`.
+  - La regla posicional sola no da ningún resultado para `rut=r`.
+- **P7 (H3):**
+  - `roto.py` contiene una cadena sin cerrar (`x = "abc`) en lugar de `def (:`.
+  - `errors[]` trae una entrada cuyo `type[0] == "PartialParsing"` (se registra si es otro valor) y `level`.
+  - La prueba nunca imprime ni compara `message` ni `spans`. Solo comprueba que el `message` existe y es una cadena, para documentar que hay que descartarlo.
+- **P9 (H4):**
+  - Sin `--disable-nosem`, 0 resultados; con él, 1.
+  - `"is_ignored" not in extra`.
+  - La clave `(check_id, path, start.offset, end.offset)` del resultado con `--disable-nosem` no está en la corrida normal.
+- **P15 (nueva), fidelidad de la interpolación.** Una regla Python con `pattern-either` de `$L.info(..., $ARG, ...)` y `$L.info(..., $K=$ARG, ...)` y `message: '$K|$ARG'`, y una regla JS con `message: '$ARG'`. Casos:
+  - (a) Posicional `logger.info(cliente.email)`: se registra si el mensaje es `$K|cliente.email` o `|cliente.email`. Cualquiera de los dos es válido. Otra forma activa la política.
+  - (b) Con nombre `log.info("evt", rut=cliente.rut)`: `rut|cliente.rut`.
+  - (c) Argumento de varias líneas con CRLF (un diccionario de 3 claves): el mensaje conserva las 3 claves. Se registra si conserva `\r\n` o lo normaliza.
+  - (d) Argumento de unos 5000 caracteres (un diccionario con la clave `email` al final): se registra la longitud del mensaje y si incluye `email`.
+  - (e) Argumento `teléfono_año` y literal `"ñandú"`: llegan sin alterar.
+  - (f) `|` dentro del argumento: `logger.info(a | b)` da `…|a | b` y `log.info("e", flags=a | b)` da `flags|a | b`.
+  - (g) `logger.info(x, x)`: 1 resultado para `x` (deduplicación de idénticos).
+  - (h) JS `console.log($K, $ARG)`, con identificadores válidos en JS: se registran los mensajes. Documenta la interpolación recursiva.
+  - (i) Valor tipo RUT: `logger.info("12.345.678-5")` y `log.info("e", rut="12.345.678-5")`. Se registra que el valor **sí** llega al mensaje. Esto justifica tratar el mensaje como código fuente.
+- **P16 (nueva), solo Windows** (`skipif(sys.platform != "win32")`):
+  - Con `TMP` y `TEMP` de 100 caracteres o más, creados bajo `tmp_path` solo para el subproceso de esta prueba, Semgrep sale con código 2, stdout sin JSON válido y `b"socketpair" in stderr`.
+  - La prueba solo comprueba el booleano y nunca imprime el stderr.
+  - Fija la firma que usa el runner para dar el mensaje accionable.
+- **Reglas de las aserciones:**
+  - las que registran comportamiento de CE fallan si CE cambia (el mensaje de la aserción dice qué revisar);
+  - ninguna aserción pone en su mensaje el stdout, el stderr ni el texto de `errors[]`;
+  - los objetivos solo contienen datos inventados.
+- **Política ampliada:**
+
+| Resultado de la ronda 1 | Qué pasa | Quién decide |
+| --- | --- | --- |
+| P15 (a) o (b) no interpolan el texto, o CE rechaza la regla con `pattern-either` y `$K` sin ligar | T5 usa la alternativa: reglas Python `<id>_kw` con `message: '$K\|$ARG'` y `metadata.rastro_message: key_arg`, y las posicionales con `'$ARG'`. Se documenta la limitación de `nosemgrep` con id | Claude (margen), informando al propietario |
+| P15 (c), (e) o (f) alteran el texto más allá del fin de línea | **Alto del lote 1**: el extractor no puede confiar en el mensaje | Opus y el propietario |
+| P15 (d) trunca por debajo de 4096 | Se sigue. Se baja el tope documentado a lo observado | Claude (margen) |
+| P16 no reproduce `socketpair` | Se sigue. El runner traduce «código 2 sin JSON» al mensaje genérico de `SemgrepFailed` | Claude (margen) |
 
 ### Tarea T2 · Contrato `CodeScan` v1 (Codex)
 
@@ -274,11 +359,18 @@ Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 
 Empieza solo cuando § Resultados del spike está anotado y la política no marcó un alto. Claude actualiza en cada encargo lo que el spike fijó: forma de `$ARG`, offsets, `--disable-nosem`, separadores y comando de `--test`.
 
+*(enmienda 1, Propuesta)* El lote 1 empieza cuando la enmienda está aprobada y la ronda 1 de T1 confirmó P15 y P16. T6 y T7 siguen en paralelo y sin archivos compartidos. Comparten un contrato de texto, no una importación:
+- la forma del mensaje (`arg` o `key_arg`);
+- la firma del extractor que el runner recibe como parámetro (`ArgExtractor`, ver T6).
+
+T11 conecta los dos.
+
 ### Tarea T5 · Reglas empaquetadas y sus pruebas nativas (Codex)
 
 **Lecturas del encargo:**
 - spec §7.4 (tabla de sumideros) y §7.9;
-- § Resultados del spike (P4–P6, P9 y P12).
+- § Resultados del spike (P4–P6, P9 y P12);
+- *(enmienda 1, Propuesta)* spec §15.3 y los resultados de P15 de la ronda 1.
 
 **Files:**
 - Create:
@@ -295,14 +387,41 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 - **Ids** *(decisión de Claude/Opus)*:
   - Python: `rastro.python.logging` (`logging.<nivel>` y `$L.<nivel>`), `rastro.python.print`, `rastro.python.segment`, `rastro.python.mixpanel`, `rastro.python.posthog` y `rastro.python.sentry`.
   - JS/TS: `rastro.js.console`, `rastro.js.logger` (pino y winston, con `pattern-not` de `console.*`), `rastro.js.segment`, `rastro.js.mixpanel`, `rastro.js.posthog`, `rastro.js.sentry`, `rastro.js.amplitude`, `rastro.js.gtag`, `rastro.js.meta_pixel` (`fbq`) y `rastro.js.data_layer`.
-- Cada regla tiene `metadata.rastro_category` (`pii_in_logs` o `pii_to_third_party`) y `metadata.sink` (un valor de `Sink`). También tiene un `message` fijo, sin metavariables salvo `$ARG` si P5 lo exigió, y `severity: INFO`.
+- Cada regla tiene `metadata.rastro_category` (`pii_in_logs` o `pii_to_third_party`), `metadata.sink` (un valor de `Sink`) y `severity: INFO`.
+- **Mensaje interpolado** *(enmienda 1, Propuesta; sustituye al `message` fijo)*:
+  - **JS/TS:** `message: '$ARG'` y `metadata.rastro_message: arg`. Patrón `<sumidero>(..., $ARG, ...)`.
+  - **Python:** `message: '$K|$ARG'` y `metadata.rastro_message: key_arg`, con un `pattern-either` que repite cada forma del sumidero en dos variantes: posicional `(..., $ARG, ...)` y con nombre `(..., $K=$ARG, ...)`. Ejemplo de forma, no texto literal del encargo:
+
+    ```yaml
+    - id: rastro.python.logging
+      languages: [python]
+      severity: INFO
+      message: '$K|$ARG'
+      metadata: {rastro_category: pii_in_logs, sink: logging, rastro_message: key_arg}
+      pattern-either:
+        - pattern: logging.$LVL(..., $ARG, ...)
+        - pattern: logging.$LVL(..., $K=$ARG, ...)
+        - pattern: $L.$LVL(..., $ARG, ...)
+        - pattern: $L.$LVL(..., $K=$ARG, ...)
+      # más metavariable-regex de $LVL según §7.4
+    ```
+  - El mensaje **nunca** es fijo: un mensaje sin la metavariable hace que Semgrep deduplique los argumentos de una llamada por rango (P5).
+  - Si P15 activó la alternativa, las variantes con nombre van en reglas aparte `<id>_kw` con `message: '$K|$ARG'` y `rastro_message: key_arg`, y las posicionales usan `message: '$ARG'` y `rastro_message: arg`. El runner quita el sufijo `_kw` del `rule_id` (T6).
 - Las reglas JS declaran `languages: [javascript, typescript]`, salvo que P12 indique otra forma.
-- **Sin solapes:** cada llamada coincide con una sola regla. `rastro.python.mixpanel` excluye `analytics.*` y `posthog.*`, y `rastro.js.logger` excluye `console.*`. Los objetivos llevan casos `ok:` que lo prueban.
+- **Sin solapes:** cada llamada coincide con una sola regla *(enmienda 1, Propuesta: con la alternativa de P15, con una sola familia `<id>` / `<id>_kw`)*. `rastro.python.mixpanel` excluye `analytics.*` y `posthog.*`, y `rastro.js.logger` excluye `console.*`. Los objetivos llevan casos `ok:` que lo prueban.
 - Objetivos (sintéticos, datos inventados):
   - al menos un `ruleid:` por cada sumidero de la tabla §7.4;
   - al menos un `ok:` por regla (por ejemplo `analytics.page()` sin argumentos en Python, `console.log` en un archivo con `pattern-not`, o `mi_log(email)`);
   - un caso `# nosemgrep` según P9;
-  - `.jsx` y `.tsx` si P12 lo permite.
+  - `.jsx` y `.tsx` si P12 lo permite;
+  - *(enmienda 1, Propuesta)* en Python, un `ruleid:` con argumento con nombre por cada sumidero (`log.info("e", rut=r)`, `posthog.capture(distinct_id=u, properties={...})`) y una llamada con varios argumentos.
+- *(enmienda 1, Propuesta)* `test_rules_data.py` comprueba además:
+  - toda regla tiene `rastro_message` en {`arg`, `key_arg`};
+  - el `message` es exactamente `'$ARG'` (si `arg`) o `'$K|$ARG'` (si `key_arg`);
+  - ninguna regla tiene mensaje sin metavariable;
+  - toda regla JS es `arg`;
+  - todo patrón de una regla `key_arg` usa `$ARG`, y los de la forma con nombre, `$K=$ARG`;
+  - con la alternativa de P15, cada `<id>_kw` tiene su `<id>` con la misma categoría y el mismo sumidero.
 
 **Pasos:**
 1. Escribir las pruebas.
@@ -320,7 +439,8 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 **Lecturas del encargo:**
 - spec §7.2 (códigos de salida) y §7.3 completa;
 - § Resultados del spike;
-- `src/rastro/code/models.py` (T2).
+- `src/rastro/code/models.py` (T2);
+- *(enmienda 1, Propuesta)* spec §15.2 y §15.4. Esta enmienda sustituye en T6 todo lo que habla de `extra.metavars`, `is_ignored`, `read_range` y `RANGE_CAP`.
 
 **Files:**
 - Create: `src/rastro/code/runner.py`.
@@ -330,72 +450,98 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 - Constantes:
   - `MIN_SEMGREP_VERSION = (1, 188, 0)`;
   - `RULES_DIR: Path`, el directorio `rules` junto al módulo;
-  - `RANGE_CAP = 4096`;
-  - `GLOBAL_TIMEOUT_S = 300`.
+  - `MESSAGE_CAP = 4096` *(enmienda 1, Propuesta: sustituye a `RANGE_CAP`; son caracteres del mensaje, no bytes del archivo)*;
+  - `GLOBAL_TIMEOUT_S = 300` *(enmienda 1, Propuesta: presupuesto de las dos corridas juntas)*.
 - Excepciones:
   - `SemgrepNotFound`;
   - `SemgrepTooOld(version: str)`;
   - `SemgrepFailed(returncode: int)`, cuyo `str` no incluye stderr;
-  - `SemgrepTimeout`.
+  - `SemgrepTimeout`;
+  - *(enmienda 1, Propuesta)* `SemgrepTempPathTooLong`. Se lanza con código 2, stdout sin JSON válido y `b"socketpair" in stderr`. Esa comprobación es el único uso del stderr: un booleano en memoria.
+  - *(enmienda 1, Propuesta)* Todas se lanzan `from None` y sus argumentos son solo textos fijos, enteros o la versión. Nunca llevan stdout, stderr, mensajes ni rutas absolutas.
 - Funciones de localización y versión:
   - `find_semgrep() -> Path | None`, con el orden de §7.3;
   - `semgrep_version(binary: Path) -> str`, que lanza `SemgrepTooOld` si la versión es menor que la mínima.
-- `build_args(binary, rules_dir, target, excludes) -> list[str]` devuelve exactamente `[binary, "scan", "--config", str(rules_dir.resolve()), "--json", "--metrics=off", "--disable-version-check", "--quiet", "--no-rewrite-rule-ids", "--timeout", "30", "--max-target-bytes", "1MB"]`. Además:
-  - agrega `"--disable-nosem"` si P9 lo confirmó *(decisión de Claude/Opus: es la única forma de contar `nosemgrep_ignored` sin leer más código)*;
+- `build_args(binary, rules_dir, target, excludes, *, disable_nosem: bool) -> list[str]` devuelve exactamente `[binary, "scan", "--config", str(rules_dir.resolve()), "--json", "--metrics=off", "--disable-version-check", "--quiet", "--no-rewrite-rule-ids", "--timeout", "30", "--max-target-bytes", "1MB"]`. Además:
+  - agrega `"--disable-nosem"` solo si `disable_nosem` *(enmienda 1, Propuesta: corrida B de §15.4; la corrida A va sin él)*;
   - agrega `["--exclude", p]` por cada patrón;
   - termina con `str(target)`.
 - `build_env(base: Mapping[str, str], private_dir: Path) -> dict[str, str]`:
   - copia `base`;
   - elimina `SEMGREP_APP_TOKEN`, `SEMGREP_RULES` y toda clave que empiece con `SEMGREP_REPO_`;
   - fija `SEMGREP_SEND_METRICS=off` y `SEMGREP_ENABLE_VERSION_CHECK=0`;
-  - con DN-1 aprobada, además elimina toda otra `SEMGREP_*` y fija `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` dentro de `private_dir` (o la alternativa de P13).
+  - con DN-1 aprobada, además elimina toda otra `SEMGREP_*` y fija `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` dentro de `private_dir` (o la alternativa de P13);
+  - *(enmienda 1, Propuesta)* **no toca** `TMP`, `TEMP` ni `TMPDIR`: los hereda tal cual de `base`.
 - `rules_sha256(rules_dir) -> str`: sha256 de la concatenación, en orden por nombre, de `nombre + "\0" + bytes` de cada `*.yml` *(decisión de Claude/Opus)*.
-- `RawMatch` (dataclass congelada):
-  - `rule_id`, `kind: CodeFindingKind` y `sink: Sink`, tomados de `extra.metadata`;
+- *(enmienda 1, Propuesta)* `ArgForm = Literal["arg", "key_arg"]` y `ArgExtractor = Callable[[str, ArgForm, Language], object | None]`. Es la firma de `extract.extract_message` (T7). El runner la recibe como parámetro y **no importa** `extract`, así que T6 y T7 no se acoplan.
+- `RawMatch` (dataclass congelada) *(enmienda 1, Propuesta: sin offsets de `$ARG` ni de `$K`)*:
+  - `rule_id`, `kind: CodeFindingKind` y `sink: Sink`, tomados de `extra.metadata`. Si P15 activó la alternativa, `rule_id` es el id sin el sufijo `_kw`;
   - `language: Language`, por la extensión: `.py`; `.js`, `.jsx`, `.mjs` y `.cjs`; `.ts` y `.tsx`;
   - `path` (relativa con «/») y `line_start`/`line_end` de la llamada;
-  - `call_start` (offset de la llamada) y `arg_start`/`arg_end` (bytes);
-  - `key_start`/`key_end` (bytes o `None`, solo con DN-2 aprobada);
+  - `call_start`/`call_end` (offsets de la llamada, de `start.offset`/`end.offset`);
+  - `arg: object`, el valor que devolvió el extractor (un `ExtractedArg` en T11). **Nunca** el mensaje;
   - `ignored: bool`.
 - `SemgrepOutput`: `files_scanned: int`, `errors: FilesWithErrors` y `matches: list[RawMatch]`.
-- `parse_output(raw: bytes, root: Path) -> SemgrepOutput`:
-  - usa solo `check_id`, `path`, `start`/`end`, `extra.metadata`, `extra.metavars["$ARG"]` (`start`/`end`), `extra.is_ignored`, `paths.scanned` y el `type` de `errors[]`;
-  - cuenta `errors[]` por archivo distinto en `parse`, `timeout` u `other` según el mapeo de P7;
-  - descarta los resultados con metadatos fuera de los enums, extensión desconocida, sin `$ARG` o con ruta fuera de `root`;
-  - lanza `ValueError` sin texto del JSON si el JSON es inválido.
-- `run_semgrep(root: Path, target: Path, *, excludes: Sequence[str]) -> SemgrepOutput`:
-  - crea un `TemporaryDirectory` propio para `cwd` y `private_dir`;
-  - llama a `subprocess.run(args, cwd=…, env=…, capture_output=True, timeout=GLOBAL_TIMEOUT_S, shell=False, check=False)`;
-  - con `TimeoutExpired` lanza `SemgrepTimeout`;
-  - si el JSON es inválido y el código es ≥ 1, lanza `SemgrepFailed(code)`;
-  - nunca devuelve ni registra stderr.
-- `read_range(root: Path, rel_path: str, start: int, end: int) -> str | None`:
-  - resuelve `root / rel_path`;
-  - devuelve `None` si la ruta sale de `root.resolve()`, si algún componente desde `root` es un enlace simbólico o si no es un archivo;
-  - lee como máximo `RANGE_CAP` bytes desde `start` *(decisión de Claude/Opus: un `$ARG` mayor se trunca en lugar de descartarse)*;
-  - decodifica con UTF-8 y `errors="replace"`.
+- `match_keys(raw: bytes, root: Path) -> frozenset[tuple[str, str, int, int]]` *(enmienda 1, Propuesta)*: las claves `(check_id, path relativa, start.offset, end.offset)` de una corrida. No lee `extra.message`.
+- `parse_output(raw: bytes, root: Path, *, extract: ArgExtractor, ignored_keys: frozenset | None = None) -> SemgrepOutput` *(enmienda 1, Propuesta)*:
+  - usa solo `check_id`, `path`, `start`/`end`, `extra.metadata` (`rastro_category`, `sink` y `rastro_message`), `extra.message`, `paths.scanned` y, de `errors[]`, la ruta y el tipo;
+  - **`extra.message`** se trunca a `MESSAGE_CAP` y se pasa a `extract(mensaje, forma, lenguaje)` dentro de la misma iteración. La variable local se descarta enseguida. El mensaje no se guarda en ningún campo, lista, diccionario, caché ni excepción;
+  - ignora `extra.lines`, `extra.fingerprint`, `extra.fix` y `extra.metavars` si una versión futura los trae;
+  - **errores:** el tipo es `type[0]` si `type` es una lista y `type` si es una cadena. `PartialParsing`, `ParseError`, `LexicalError` y `SyntaxError` cuentan como `parse`; `Timeout` como `timeout`; cualquier otro, como `other`. La lista exacta la confirma P7 de la ronda 1. Se cuenta por ruta distinta; si falta la ruta, cada error cuenta como uno. **Nunca** se leen `message` ni `spans`;
+  - un resultado es `ignored` si `ignored_keys` no es `None` y su clave no está en `ignored_keys`;
+  - descarta los resultados con metadatos fuera de los enums o sin `rastro_message` válido, con extensión desconocida, con ruta fuera de `root` o con algún componente que sea enlace simbólico, y aquellos en que `extract` devolvió `None`;
+  - lanza `ValueError("salida de Semgrep inválida")` `from None` si el JSON es inválido.
+- `run_semgrep(root: Path, target: Path, *, excludes: Sequence[str], extract: ArgExtractor) -> SemgrepOutput` *(enmienda 1, Propuesta: dos corridas)*:
+  - crea un `TemporaryDirectory` propio para `cwd` y `private_dir`, y lo borra al salir, también con excepción;
+  - **corrida A** (`disable_nosem=False`) → `keys_a = match_keys(...)`;
+  - **corrida B** (`disable_nosem=True`) → `parse_output(..., extract=extract, ignored_keys=keys_a)`;
+  - cada corrida llama a `subprocess.run(args, cwd=…, env=…, capture_output=True, timeout=<tiempo restante de GLOBAL_TIMEOUT_S>, shell=False, check=False)`, con el tiempo medido con `time.monotonic()`;
+  - `files_scanned` y `errors` salen de B;
+  - con `TimeoutExpired` lanza `SemgrepTimeout` `from None`. `TimeoutExpired` guarda el comando con rutas absolutas y la salida parcial;
+  - con código 2, stdout sin JSON válido y `b"socketpair" in stderr` lanza `SemgrepTempPathTooLong`; con otro código ≥ 1 sin JSON válido lanza `SemgrepFailed(code)`;
+  - nunca devuelve ni registra stderr ni stdout. Los bytes quedan en variables locales.
+- `read_range` **se elimina** *(enmienda 1, Propuesta)*: rastro ya no lee el código fuente. La comprobación de rutas pasa a `_relative_path(root: Path, path: str) -> str | None`. Resuelve la ruta, exige que quede dentro de `root.resolve()`, rechaza cualquier componente que sea enlace simbólico desde `root` y devuelve la ruta relativa con «/».
 
 **Pruebas con valores concretos:**
 - `build_args` contiene `--metrics=off` y `--disable-version-check`. No contiene `auto` en ningún elemento. `--config` va seguido de una ruta absoluta existente. El objetivo es el último elemento y `["--exclude", "vendor/**"]` aparece cuando se pasa.
 - `build_env`:
   - recibe `SEMGREP_APP_TOKEN=tok`, `SEMGREP_RULES=p/x`, `SEMGREP_REPO_URL=u` y `PATH=…`;
   - devuelve `PATH` intacto, sin esas tres claves y con `SEMGREP_SEND_METRICS == "off"` y `SEMGREP_ENABLE_VERSION_CHECK == "0"`.
-- `parse_output` con un JSON de prueba:
-  - 2 resultados válidos, uno con `is_ignored`;
-  - `extra.lines`, `message`, `abstract_content` y `fix` con el texto `CANARIO-7f3a` y una línea completa;
-  - `errors[]` con `message` que contiene `CANARIO-7f3a`, un error de tipo parse y otro timeout;
+- *(enmienda 1, Propuesta)* `build_args` con `disable_nosem=False` no contiene `--disable-nosem`; con `True`, sí.
+- *(enmienda 1, Propuesta)* `build_env` con `TMP` y `TEMP` de 120 caracteres en `base` los devuelve idénticos. `SEMGREP_FOO=x` desaparece. `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` quedan dentro de `private_dir`.
+- `parse_output` con un JSON de prueba *(enmienda 1, Propuesta: sustituye al caso anterior)*. Usa un extractor falso que registra cada llamada `(mensaje, forma, lenguaje)` y devuelve un objeto ficha, o `None` si el mensaje es `"vacio"`:
+  - 4 resultados:
+    - `rastro.python.logging` con `message: "$K|cliente.email"`;
+    - `rastro.python.logging` con `message: "rut|r"`;
+    - `rastro.js.console` con `message: "user.email"`;
+    - uno con `message: "vacio"`, que se descarta;
+  - `extra.lines`, `extra.fingerprint`, `extra.fix` y un `extra.metavars` inventado con `CANARIO-7f3a` y una línea completa;
+  - `errors[]` con `message` y `spans` que contienen `CANARIO-7f3a`: uno con `type: ["PartialParsing", [...]]`, otro con `type: ["Timeout"]` y otro con `type: "Otro"`;
   - `paths.scanned` de 5 archivos;
-  - el resultado: `files_scanned == 5`, `errors == FilesWithErrors(parse=1, timeout=1, other=0)`, 2 `RawMatch` con un solo `ignored` y `"CANARIO-7f3a" not in repr(output)`.
-- `run_semgrep` con `subprocess.run` simulado:
-  - código 2, stdout vacío y stderr `CANARIO-7f3a` → `SemgrepFailed`, y el canario no aparece en `str(exc)` ni en `repr(exc)`;
-  - con `TimeoutExpired` → `SemgrepTimeout`;
-  - se verifica `shell=False`, que `cwd` no es `root` y que `env` sale de `build_env`.
-- `read_range`:
+  - resultado esperado:
+    - `files_scanned == 5` y `errors == FilesWithErrors(parse=1, timeout=1, other=1)`;
+    - 3 `RawMatch`;
+    - el extractor recibió exactamente esos 4 mensajes con su forma (`key_arg` para Python y `arg` para JS) y su lenguaje;
+    - `"CANARIO-7f3a" not in repr(output)`, y ni `"cliente.email"` ni `"rut|r"` aparecen en `repr(output)`;
+    - ningún campo de `RawMatch` es de tipo `str` con el texto de un mensaje.
+- *(enmienda 1, Propuesta)* Un mensaje de 10 000 caracteres llega al extractor con 4096.
+- *(enmienda 1, Propuesta)* Con `ignored_keys` que contiene la clave de uno de los resultados, solo los otros quedan `ignored`. `match_keys` sobre el mismo JSON devuelve 4 claves y no llama al extractor.
+- *(enmienda 1, Propuesta)* Con la alternativa de P15, `check_id` `rastro.python.logging_kw` da `rule_id == "rastro.python.logging"`.
+- *(enmienda 1, Propuesta)* Un resultado con `path` `..\\fuera.py` o fuera de `root` se descarta. Con `\` en una ruta de Windows sale `app/a.py`.
+- `run_semgrep` con `subprocess.run` simulado *(enmienda 1, Propuesta: dos corridas)*:
+  - se hacen exactamente dos llamadas: la primera sin `--disable-nosem` y la segunda con él;
+  - la corrida A devuelve 1 resultado y la B, 2 → 1 `RawMatch` con `ignored`;
+  - código 2, stdout vacío y stderr `CANARIO-7f3a` → `SemgrepFailed`;
+  - código 2, stdout vacío y stderr `… socketpair … CANARIO-7f3a` → `SemgrepTempPathTooLong`;
+  - en los dos casos anteriores, el canario no aparece en `str(exc)` ni en `repr(exc)`, y además `exc.__cause__ is None` y `exc.__suppress_context__`;
+  - con `TimeoutExpired` (con `output` y `stderr` que contienen el canario) → `SemgrepTimeout`, con las mismas comprobaciones;
+  - la segunda corrida recibe un `timeout` menor que `GLOBAL_TIMEOUT_S` si la primera consumió tiempo (se simula `time.monotonic`);
+  - se verifica `shell=False`, que `cwd` no es `root` y que `env` sale de `build_env`;
+  - después de volver, y también tras una excepción, el directorio `cwd` usado ya no existe.
+- `_relative_path` *(enmienda 1, Propuesta: sustituye a las pruebas de `read_range`)*:
   - `../fuera.py` → `None`;
   - un enlace simbólico a un archivo dentro de la raíz → `None` (se salta en Windows si no se puede crear el enlace);
-  - un directorio padre que es enlace → `None`;
-  - un rango de 10 000 bytes → texto de 4096 bytes;
-  - un archivo con `ñ` y CRLF → el texto exacto del rango en bytes.
+  - un directorio padre que es enlace → `None`.
 - `semgrep_version`: la salida `1.187.9` → `SemgrepTooOld`; `1.188.0` → `"1.188.0"`.
 - `find_semgrep`: con `sys.prefix` y `PATH` simulados, prefiere el binario del entorno sobre el del `PATH`.
 
@@ -404,24 +550,40 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 **Criterios de aceptación:**
 - las pruebas pasan;
 - ninguna función devuelve ni registra texto de Semgrep;
-- `subprocess` se usa sin shell.
+- `subprocess` se usa sin shell;
+- *(enmienda 1, Propuesta)* `runner.py` no importa `rastro.code.extract`, no usa `logging` ni `print` y no abre archivos del código analizado.
 
 ### Tarea T7 · Extractor de nombres (Codex)
 
 **Lecturas del encargo:**
 - spec §7.5 (tabla de formas y objetos completos);
-- `src/rastro/code/models.py` (`Language`).
+- *(enmienda 1, Propuesta)* spec §15.3 (forma del mensaje `'$ARG'` y `'$K|$ARG'`) y el resultado de P15 en `tests/semgrep/test_spike.py`;
+- `src/rastro/code/models.py` (`Language`);
+- *(enmienda 1, Propuesta)* `src/rastro/code/runner.py`, solo `ArgForm` (si T6 aún no está fusionada, se declara el mismo `Literal["arg", "key_arg"]` y T11 unifica).
 
 **Files:**
 - Create: `src/rastro/code/extract.py`.
 - Create (test): `tests/unit/code/test_extract.py`.
 
 **Interfaces (Produces):**
-- `ExtractedName(name: str, context: str | None)` (congelada). `name` y `context` son identificadores del código o claves de diccionario u objeto con forma de identificador. Validan `^[A-Za-z_$][A-Za-z0-9_$-]{0,63}$`; si no, se descartan.
+- `ExtractedName(name: str, context: str | None)` (congelada). `name` y `context` son identificadores del código o claves de diccionario u objeto con forma de identificador.
+  - *(enmienda 1, Propuesta: sustituye a la expresión regular ASCII)* Son válidos si tienen como máximo 64 caracteres, no empiezan por `-` y, tras cambiar `$` y `-` por `_`, cumplen `str.isidentifier()`. Así se aceptan identificadores unicode (`teléfono`, `año_nacimiento`), que F1 normaliza después. Si no, se descartan.
 - `ExtractedArg(names: tuple[ExtractedName, ...], whole_object: str | None)`.
 - `extract_arg(text: str, language: Language) -> ExtractedArg`.
   - **Funciones puras.** Nunca lanzan excepciones: con una entrada mal formada devuelven lo reconocido hasta ese punto.
   - Usan un tokenizador liviano para cadenas (comillas simples, dobles, triples, prefijos `f`/`r`/`b` y plantillas con acento grave), comentarios (`#`, `//` y `/* */`), identificadores y la puntuación `. ?. [ ] { } ( ) , : = * %`.
+  - *(enmienda 1, Propuesta)* Cualquier otro carácter fuera de una cadena (`| & + - < > ! ;`, saltos de línea CRLF o LF, tabuladores) actúa como separador y no corta el análisis.
+- *(enmienda 1, Propuesta)* `extract_message(message: str, form: ArgForm, language: Language) -> ExtractedArg | None`. Cumple el contrato `ArgExtractor` de T6, y T11 la pasa a `run_semgrep`.
+  - Trunca `message` a `MESSAGE_CAP` (4096 caracteres) antes de nada; la constante se importa de `runner` o se repite con el mismo valor.
+  - Con `form == "arg"`, aplica `extract_arg` al texto completo.
+  - Con `form == "key_arg"`, parte el texto por el **primer** `|`:
+    - sin `|` → `None`;
+    - parte izquierda vacía o exactamente `$K` → argumento posicional: `extract_arg(derecha)`;
+    - parte izquierda que es identificador Python válido (`str.isidentifier()`) → argumento con nombre: `extract_arg(f"{izquierda}={derecha}")`;
+    - cualquier otra parte izquierda → `None`.
+  - Los `|` que siguen al primero pertenecen al argumento y valen como separador.
+  - Devuelve `None` si el resultado no tiene `names` ni `whole_object`.
+  - Nunca lanza. No usa `functools.lru_cache`, variables globales, `logging` ni `print`. El texto del mensaje no se guarda en ningún objeto devuelto.
 - **Gramática** *(decisión de Claude/Opus, dentro de §7.5)*:
   - identificador suelto → nombre sin contexto;
   - cadena de acceso `a.b.c` o `a?.b` → nombre `c`, contexto `b`;
@@ -466,12 +628,39 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 | typescript | `req.body` | (body, req) | `req.body` |
 | javascript | `'email enviado' // CANARIO-7f3a` | — | None |
 
+*(enmienda 1, Propuesta)* **Pruebas de `extract_message` (mensaje → salida esperada).** Las celdas muestran el texto tal como llega en `extra.message`. «⏎» indica un salto CRLF real en el mensaje.
+
+| Lenguaje | Forma | Mensaje | `names` (name, context) | `whole_object` |
+| --- | --- | --- | --- | --- |
+| javascript | arg | `cliente.email` | (email, cliente) | None |
+| python | key_arg | `$K\|cliente.email` | (email, cliente) | None |
+| python | key_arg | `\|cliente.email` | (email, cliente) | None |
+| python | key_arg | `rut\|r` | (rut, None), (r, None) | None |
+| python | key_arg | `rut\|cliente.rut` | (rut, None), (rut, cliente) | None |
+| python | key_arg | `flags\|a \| b` | (flags, None), (a, None), (b, None) | None |
+| python | key_arg | `$K\|a \| b` | (a, None), (b, None) | None |
+| python | key_arg | `$K\|"x\|y"` | — → `None` | — |
+| python | key_arg | `no valido\|x` | — → `None` | — |
+| python | key_arg | `sin_separador` | — → `None` | — |
+| python | key_arg | `$K\|cliente.teléfono` | (teléfono, cliente) | None |
+| python | key_arg | `año_nacimiento\|x` | (año_nacimiento, None), (x, None) | None |
+| python | key_arg | `$K\|{⏎    "rut": r,⏎    "email": e,⏎}` | (rut, None), (r, None), (email, None), (e, None) | None |
+| python | key_arg | `$K\|` + `"` + 600 × `a` + `" + cliente.email` (≈ 620 caracteres) | (email, cliente) | None |
+| python | key_arg | `$K\|` + `"` + 4100 × `a` + `" + cliente.email` (más de 4096) | — → `None` (el nombre queda tras el corte) | — |
+| javascript | arg | `{ email: u.correo, ...rest }` | (email, None), (correo, u), (rest, None) | None |
+| javascript | arg | `` `hola⏎${user.email}⏎fin` `` | (email, user) | None |
+| python | key_arg | `$K\|"12.345.678-5"` | — → `None` | — |
+| python | key_arg | `rut\|"12.345.678-5"` | (rut, None) | None |
+| python | key_arg | `$K\|123456785` | — → `None` | — |
+
+- *(enmienda 1, Propuesta)* `extract_message` sobre las mismas 500 cadenas aleatorias, con las dos formas, nunca lanza.
+- *(enmienda 1, Propuesta)* Una prueba comprueba con `inspect` que `extract.py` no usa `lru_cache`, `cache`, `global`, `logging` ni `print`.
 - Robustez: el mismo `extract_arg` sobre 500 cadenas aleatorias de hasta 4096 caracteres (semilla fija) nunca lanza.
-- **Privacidad:** para toda entrada de la tabla, ningún `name` ni `context` contiene un espacio ni el texto `CANARIO`.
+- **Privacidad:** para toda entrada de las dos tablas, ningún `name` ni `context` contiene un espacio, el texto `CANARIO`, `12.345.678`, `123456785` ni ningún dígito inicial *(enmienda 1, Propuesta: se añaden el RUT y las cifras)*.
 
 **Pasos:** las pruebas van primero. Luego la implementación. Cierra con `python -m pytest tests/unit/code/test_extract.py` y `ruff check .`.
 
-**Criterios de aceptación:** pasa la tabla completa, la prueba de robustez pasa y no se usa `eval`, `ast.literal_eval` ni importación de código.
+**Criterios de aceptación:** pasan las dos tablas completas, la prueba de robustez pasa y no se usa `eval`, `ast.literal_eval` ni importación de código.
 
 ---
 
@@ -610,7 +799,9 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 **Interfaces (Produces):**
 - `build.load_recommendations() -> list[Recommendation]`, que lee `recommendations.yml` del paquete con `importlib.resources`.
 - `build.build_code_scan(...) -> CodeScan`:
-  - Firma: `(*, root_name: str, output: SemgrepOutput, read: Callable[[RawMatch], str | None], inventory: Inventory | None, excluded: list[str], semgrep_version: str, rules_sha256: str, started_at: datetime, finished_at: datetime) -> CodeScan`.
+  - Firma *(enmienda 1, Propuesta: desaparece `read`)*: `(*, root_name: str, output: SemgrepOutput, inventory: Inventory | None, excluded: list[str], semgrep_version: str, rules_sha256: str, started_at: datetime, finished_at: datetime) -> CodeScan`.
+  - *(enmienda 1, Propuesta)* Cada `RawMatch.arg` ya es un `ExtractedArg` producido por `extract.extract_message`. `build` comprueba con `isinstance` y descarta lo que no lo sea. Nunca vuelve a leer archivos.
+  - *(enmienda 1, Propuesta)* Semgrep emite un resultado por argumento distinto. Dos argumentos idénticos en la misma llamada (`f(x, x)`) llegan como uno, y eso no cambia el hallazgo, porque los nombres ya se agrupan por llamada.
   - **Agrupa** *(decisión de Claude/Opus)*: los `RawMatch` con el mismo `(path, call_start, kind)` forman una sola llamada y dan un hallazgo con la unión de veredictos de sus `$ARG`. Si dos reglas coinciden en la misma llamada, se queda el primer `rule_id` en orden alfabético.
   - Recomendaciones: `pii_in_logs` → `redact_logs` y `log_allowlist`, más `sensitive_out_of_logs` si es sensible; `pii_to_third_party` → `review_third_party`.
   - El nivel superior lleva solo las recomendaciones usadas, en el orden del catálogo.
@@ -622,6 +813,7 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
   - Si `RUTA` es un archivo, `root_name` es su nombre y las rutas se relativizan contra su carpeta *(decisión de Claude/Opus)*.
   - `--inventory` usa `report.command._load_scan`, para que los mensajes sean idénticos *(decisión de Claude/Opus)*.
   - Sin `-o`, el JSON va a stdout. El resumen de consola va siempre a stderr.
+  - *(enmienda 1, Propuesta)* Llama a `runner.run_semgrep(..., extract=extract.extract_message)`. Es el único punto que une T6 y T7.
 
 **Mensajes y códigos (exactos):**
 
@@ -635,6 +827,7 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 | Semgrep menor que la mínima | 2 | «La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro[code].» |
 | `SemgrepFailed(N)` | 1 | «Semgrep no pudo completar el análisis (código N).» |
 | `SemgrepTimeout` | 1 | «Semgrep superó el tiempo máximo de 300 s.» |
+| `SemgrepTempPathTooLong` *(enmienda 1, Propuesta)* | 1 | «Semgrep no pudo arrancar: la ruta de la carpeta temporal (TMP/TEMP) es demasiado larga. Define TMP y TEMP con una ruta corta (por ejemplo C:\Temp) y vuelve a intentarlo.» |
 | No se puede escribir `-o` | 1 | «No se pudo escribir el archivo de salida.» |
 | Otra excepción | 1 | «Ocurrió un error inesperado durante el escaneo de código.» |
 | Éxito, con o sin hallazgos | 0 | «Escaneados N archivos; M con errores de análisis; K hallazgos.» |
@@ -642,22 +835,28 @@ Empieza solo cuando § Resultados del spike está anotado y la política no marc
 `M` es la suma de `files_with_errors`. Las redacciones nuevas de esta tabla son *decisión de Claude/Opus*. Las de §7.2 son las del spec.
 
 **Pruebas con valores concretos:**
-- `build`, con un `SemgrepOutput` simulado y un `read` que devuelve textos fijos:
+- `build`, con un `SemgrepOutput` simulado cuyos `RawMatch.arg` son `ExtractedArg` fijos *(enmienda 1, Propuesta: sustituye al `read` con textos fijos)*:
   - `app/clientes.py`, línea 10, `rastro.python.logging`, con `$ARG` `cliente.email` → 1 hallazgo `pii_in_logs`/`logging`, `[contact]`, `name`, `names=["email"]`, recomendaciones `redact_logs` y `log_allowlist`;
   - la misma llamada con dos `$ARG` (`cliente.rut` y `cliente.email`) → 1 hallazgo con `[identifier, contact]` y `names=["rut","email"]`;
   - `web/checkout.ts`, `rastro.js.segment`, con `$ARG` `{ email: u.email }` → `review_third_party`;
   - `paciente.diagnostico` en un log → `sensitive_out_of_logs` y `summary.sensitive_findings == 1`;
   - un match `ignored` con `cliente.rut` → `nosemgrep_ignored == 1` y no hay hallazgo;
   - `cliente_id` o un literal → ningún hallazgo;
-  - `read` devuelve `None` → ningún hallazgo y ninguna excepción;
-  - el `CodeScan` resultante valida y su JSON no contiene `CANARIO-7f3a`, aunque `read` devuelva textos que lo incluyen junto a nombres personales.
+  - *(enmienda 1, Propuesta: sustituye a «`read` devuelve `None`» y a la prueba del canario con `read`)* un `RawMatch.arg` que no es `ExtractedArg` → ningún hallazgo y ninguna excepción;
+  - *(enmienda 1, Propuesta)* prueba de cadena completa sin Semgrep: `runner.parse_output` con un JSON simulado, `extract=extract.extract_message` y luego `build_code_scan`:
+    - un resultado `rastro.python.logging` con `message` `$K|"CANARIO-7f3a " + cliente.email` → 1 hallazgo con `names=["email"]`;
+    - una llamada de 3 argumentos (`"%s %s"`, `rut`, `email`) en tres resultados con el mismo `start.offset` → 1 hallazgo con `names=["rut","email"]`;
+    - un resultado con `message` `rut|"12.345.678-5"` → hallazgo con `names=["rut"]`;
+    - el JSON del `CodeScan` resultante valida y no contiene `CANARIO-7f3a`, `12.345.678-5` ni `123456785`.
 - `command`, con `runner` y `find_semgrep` simulados con `monkeypatch`:
   - cada fila de la tabla de mensajes, con el código y el texto exactos;
   - stdout con el JSON válido sin `-o`;
   - `--exclude vendor/** --exclude dist/**` llega al runner;
   - `--inventory` válido registra `sha256` y `names`;
   - con `find_semgrep → None`, `rastro scan --help` y `rastro report` sobre un `Scan` v4 siguen saliendo con código 0 (CA6);
-  - stderr nunca contiene rutas absolutas del `tmp_path` ni el canario.
+  - stderr nunca contiene rutas absolutas del `tmp_path` ni el canario;
+  - *(enmienda 1, Propuesta)* el `extract` que recibe el runner simulado es `extract.extract_message`;
+  - *(enmienda 1, Propuesta)* `SemgrepTempPathTooLong` lanzada por el runner simulado → código 1 con el texto exacto, sin traza de Python en stderr.
 
 **Pasos:** las pruebas van primero. Cierra con `python -m pytest tests/unit` y `ruff check .`.
 
@@ -818,6 +1017,7 @@ Después del lote 3:
 
 **Lecturas del encargo:**
 - spec §7.3 y §9;
+- *(enmienda 1, Propuesta)* spec §15.2 y §15.5;
 - `tests/conftest.py` (fixture `semgrep_bin`);
 - `src/rastro/code/*` y `src/rastro/report/code_*.py`;
 - `eval/code_sample/README.md`.
@@ -839,9 +1039,24 @@ Después del lote 3:
   - `web.ts`, con `` analytics.track(`CANARIO-7f3a`, { email: user.email }) ``;
   - `=cmd.js`;
   - `<script>.py`, solo fuera de Windows;
-  - `roto.py`, que no parsea y contiene `CANARIO-7f3a`.
+  - `roto.py`, que no parsea y contiene `CANARIO-7f3a`. *(enmienda 1, Propuesta)* Su contenido es `x = "CANARIO-7f3a` (cadena sin cerrar), la forma que P7 confirmó como error `PartialParsing`.
 
   El canario no aparece en stdout, stderr, el JSON ni en los reportes HTML, MD y CSV generados con `render_code_*`. Los nombres de archivo maliciosos salen escapados. Además, `files_with_errors.parse == 1`.
+- *(enmienda 1, Propuesta)* **CA4, privacidad con un valor real de RUT:** un repo en `tmp_path` con `rut.py`:
+  - `logger.info("12.345.678-5")`;
+  - `logger.info("cliente %s", "12.345.678-5")`;
+  - `print(rut="12.345.678-5")` *(llamada con nombre)*;
+  - `logger.info(123456785)`;
+  - `logger.info(f"rut 12.345.678-5 de {cliente.email}")`;
+  - una llamada en varias líneas con un diccionario `{"rut": "12.345.678-5", "email": cliente.email}`;
+  - el equivalente en `rut.ts`, con `console.log` y una plantilla de varias líneas.
+
+  Ni `12.345.678-5`, ni `12345678-5`, ni `123456785` aparecen en stdout, stderr, el JSON ni los reportes HTML, MD y CSV. Hay hallazgos con `names` que contienen `rut` y `email` (los nombres sí deben salir).
+- *(enmienda 1, Propuesta)* **TMP largo, solo en Windows** (`skipif` fuera de Windows): con `TMP` y `TEMP` apuntando a una carpeta creada de 100 o más caracteres, `rastro scan-code` sobre un repo mínimo:
+  - sale con código 1 y el mensaje exacto de `SemgrepTempPathTooLong`;
+  - stderr no contiene `socketpair`, `Traceback` ni la ruta de esa carpeta.
+  
+  Si P16 no reprodujo el fallo, esta prueba verifica en cambio que el escaneo termina con código 0 o con el mensaje genérico de `SemgrepFailed`, sin texto de Semgrep.
 - **CA4 sobre el ejemplo:** en el JSON y los tres reportes de `eval/code_sample`:
   - no aparece ninguna línea del ejemplo de 12 o más caracteres, sin espacios en los extremos;
   - no aparece ningún literal de cadena de 4 o más caracteres. Se exceptúan los que son un nombre de `names`, un segmento de ruta o un texto que ya aparece en el reporte de un `CodeScan` vacío *(decisión de Claude/Opus: evita falsos fallos por coincidencias con el texto fijo)*.
@@ -897,7 +1112,7 @@ Después del lote 3:
 | CA1 | T2 (modelo y schema), T11 (comando), T15 (punta a punta) | `pytest -m semgrep` en la CI de Linux y Claude en Windows |
 | CA2 | T9, T10 (ejemplo y reserva), T12 (evaluador), M1 | `python -m eval.evaluate_code`: recall `dev` = 100 % y cifras de `dev`/`holdout` por categoría |
 | CA3 | T13 (reporte de código), T14 (`report` y `--code`), T15 | Pruebas, revisión de Claude y el propietario abre el HTML |
-| CA4 | T6 (parser y stderr), T7 (extractor), T11 (build), T13 (escape), T15 (canarios y ejemplo) | Pruebas de privacidad P-1 a P-6 (abajo) |
+| CA4 | T6 (parser y stderr), T7 (extractor), T11 (build), T13 (escape), T15 (canarios y ejemplo) | Pruebas de privacidad P-1 a P-6 (abajo); P-7 y P-8 *(enmienda 1, Propuesta)* |
 | CA5 | T1 (P3 y P13), T6 (argumentos y entorno), T15 (proxy cerrado y proxy que cuenta) | Unitarias y `-m semgrep` |
 | CA6 | T6 (`find_semgrep`), T11 (código 2, mensaje y `scan`/`report` sin el extra) | Unitarias |
 | CA7 | T2 (v4 intacto), T3 (golden), T14 (golden sin cambios); suite y `ruff` en cada lote | Suite completa y `ruff check .` |
@@ -908,9 +1123,11 @@ Después del lote 3:
 
 | Id | Qué prueba | Dónde |
 | --- | --- | --- |
-| P-1 | `parse_output` descarta `lines`, `message`, `abstract_content`, `fix` y el texto de `errors[]` (canario en todos) | T6 `test_runner.py` |
+| P-1 | `parse_output` descarta `lines`, `message`, `abstract_content`, `fix` y el texto de `errors[]` (canario en todos). *(enmienda 1, Propuesta)* `extra.message` solo se entrega al extractor; ni él ni `errors[].message`/`spans` aparecen en `repr` de la salida | T6 `test_runner.py` |
 | P-2 | `SemgrepFailed` y los mensajes de consola no llevan stderr ni rutas absolutas | T6 y T11 |
-| P-3 | El extractor nunca devuelve el contenido de un literal salvo claves con forma de identificador | T7 |
+| P-3 | El extractor nunca devuelve el contenido de un literal salvo claves con forma de identificador. *(enmienda 1, Propuesta)* Incluye `extract_message` en sus dos formas, mensajes de más de 4096 caracteres y `\|` dentro del argumento | T7 |
+| P-7 *(enmienda 1, Propuesta)* | Un RUT real (`12.345.678-5`, `123456785`) en literales, argumentos con nombre, f-strings y llamadas multilínea no aparece en stdout, stderr, el JSON ni los tres reportes | T7, T11 y T15 |
+| P-8 *(enmienda 1, Propuesta)* | Las excepciones del runner se lanzan `from None` con argumentos fijos; el directorio temporal privado desaparece; el aviso de TMP largo no reenvía stderr de Semgrep | T6, T11 y T15 |
 | P-4 | `CodeScan` solo admite `names` con `^[a-z0-9_]{1,64}$`; el schema no tiene `evidence`, `lines`, `snippet`, `code` ni `message` | T2 y T11 |
 | P-5 | El canario no aparece en stdout, stderr, el JSON ni los tres reportes; los nombres de archivo maliciosos salen escapados | T13 y T15 |
 | P-6 | Ninguna línea ni literal del ejemplo aparece en la salida | T15 |
@@ -925,8 +1142,8 @@ Todas son *decisión de Claude/Opus* (margen) y no reabren D1–D15.
 | DP2 | La validez contra el schema se comprueba como en F1–F4: `model_validate` más la igualdad del schema exportado con el versionado. No se agrega `jsonschema` |
 | DP3 | El spike responde P1–P14 con pruebas permanentes y un proxy que cuenta conexiones además del puerto cerrado |
 | DP4 | Golden del reporte de base en el lote 0, antes de tocar `report/` |
-| DP5 | Ids de reglas `rastro.python.*` y `rastro.js.*`, sin solapes. `--disable-nosem` más `is_ignored` para contar `nosemgrep` (si P9 lo confirma) |
-| DP6 | Rango de `$ARG` truncado a 4 KB en lugar de descartado. El hash de reglas va en orden por nombre, con `nombre\0contenido` |
+| DP5 | Ids de reglas `rastro.python.*` y `rastro.js.*`, sin solapes. ~~`--disable-nosem` más `is_ignored` para contar `nosemgrep` (si P9 lo confirma)~~ *(enmienda 1, Propuesta)* `nosemgrep_ignored` sale de dos corridas (normal y con `--disable-nosem`), comparando la clave `(check_id, path, start.offset, end.offset)`; P9 confirmó que CE no emite `is_ignored` |
+| DP6 | ~~Rango de `$ARG` truncado a 4 KB en lugar de descartado.~~ *(enmienda 1, Propuesta)* El texto del argumento llega interpolado en `extra.message` y se trunca a 4096 caracteres antes del extractor; rastro no lee el código fuente. El hash de reglas va en orden por nombre, con `nombre\0contenido` |
 | DP7 | Un hallazgo por llamada: los `$ARG` de la misma llamada se unen; los empates de reglas se resuelven por id |
 | DP8 | Gramática del extractor y de las etiquetas `expect:` (con ` sensitive` opcional); se descartan los nombres con último token `id` |
 | DP9 | `--inventory` reutiliza `_load_scan` de `report`. La coincidencia de tabla usa `normalize_name` o `singular_candidates` |

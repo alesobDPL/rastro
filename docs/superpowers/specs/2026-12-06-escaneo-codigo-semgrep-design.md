@@ -4,6 +4,8 @@
 
 Estado: **Aprobado** el 2026-12-06 por el propietario («Sí, aprobar todo»): decisiones D1–D9 (`[SEGURIDAD]`, `[CONTRATO]`, `[ALCANCE]`) como las recomienda §12. Las `[MARGEN]` (D10–D15) quedan resueltas por Claude con la recomendación de este documento. Redactado como Propuesto el 2026-12-06 por el subagente Opus.
 
+**Enmienda 1 (spike): Aprobada** por el propietario el 2026-12-07 (redactada como Propuesta por el subagente Opus el 2026-12-06), al final del documento (§15). Traduce la Opción A, que el propietario aprobó el 2026-12-06, a cambios en §7.3, §7.4, §7.5, §7.9, §9 y §11. Aprobada: la enmienda rige sobre el texto anterior.
+
 ## 1. Intención
 
 Rastro sabe hoy **qué datos personales guarda una base**. F5 responde la pregunta siguiente de la idea original: **dónde se filtran desde el código**. Busca dos fugas concretas y frecuentes:
@@ -286,3 +288,77 @@ pyproject.toml         # extra code = ["semgrep>=<mínima>,<2"]
 ## 14. Lo que queda a quien construye
 
 Nombres internos de módulos, la gramática exacta del extractor de nombres dentro de §7.5, la redacción de mensajes y recomendaciones dentro de §7.7, el HTML concreto de la sección dentro de los tokens de F3, la versión mínima de Semgrep (la probada en el lote 0) y la estructura de las pruebas.
+
+## 15. Enmienda 1 (spike, Aprobada 2026-12-07)
+
+Estado: **Propuesta** el 2026-12-06 por el subagente Opus. La decisión de fondo (Opción A) está **Aprobada** por el propietario el 2026-12-06; esta sección solo fija cómo se aplica. Las ediciones del plan van marcadas «(enmienda 1, Propuesta)».
+
+### 15.1 Qué midió el spike
+
+Con Semgrep CE 1.188.0 (plan § Resultados del spike):
+
+- CE **no emite** `extra.metavars` ni `extra.is_ignored`. Cada resultado trae `start`/`end` de **toda la llamada**, no de `$ARG` (P4, P6, P9). El §7.3 («leer los rangos de bytes de `$ARG`») no es posible.
+- Las metavariables **sí se interpolan** en `extra.message`. Con `message: '$ARG'` el mensaje trae el texto del argumento. Con `'$K|$ARG'` en un argumento con nombre trae `rut|cliente.rut`. Se probó sin truncar con más de 600 caracteres, en varias líneas y con `ñ`/`é`.
+- Con un mensaje fijo, varios argumentos de una llamada dan **un** resultado (deduplicación por rango). Si el mensaje lleva la metavariable, sale uno por argumento distinto (P5).
+- Los `errors[].message` de Semgrep citan código fuente (P7).
+- En Windows, con `TMP` de unos 86 caracteres o más, Semgrep sale con código 2 y un error `socketpair` (límite de 108 bytes de los sockets AF_UNIX).
+
+### 15.2 Cambios a §7.3 (ejecución)
+
+- **Salida de Semgrep** (sustituye la viñeta del mismo nombre). De cada resultado se usan `check_id`, `path`, `start`/`end` de la llamada, `extra.metadata` y **`extra.message`**.
+  - El mensaje es el texto del argumento y solo lo lee el extractor en memoria (§15.3). Recibe el mismo trato que el código fuente: **nunca** se imprime, se guarda, se registra, se pone en una excepción ni se copia en el `CodeScan`.
+  - Se descartan `extra.lines`, `extra.fingerprint`, `extra.fix` y cualquier `extra.metavars` que traiga una versión futura.
+  - De `errors[]` solo se usan la ruta y el **tipo** (primer elemento de `type`) para contarlos como `parse`, `timeout` u `other`. Su `message` y sus `spans` nunca se leen ni se reenvían.
+- **Lectura de archivos por rastro** (sustituye la viñeta del mismo nombre). rastro **ya no lee el código fuente**: todo el texto que analiza viene del mensaje de Semgrep. Se mantiene la comprobación de rutas. Un `path` que, una vez resuelto, sale de la raíz o pasa por un enlace simbólico se descarta.
+- **Tope:** el texto de cada mensaje se trunca a **4096 caracteres** antes de extraer. Sustituye al tope de 4 KB por rango y sigue la misma lógica de DP6: truncar en lugar de descartar.
+- **Temporales en Windows:** el runner **no redirige** `TMP`, `TEMP` ni `TMPDIR`: los hereda. Si Semgrep sale con código 2 sin JSON válido y su stderr contiene `socketpair`, rastro sale con código 1 y este mensaje:
+  > «Semgrep no pudo arrancar: la ruta de la carpeta temporal (TMP/TEMP) es demasiado larga. Define TMP y TEMP con una ruta corta (por ejemplo C:\Temp) y vuelve a intentarlo.»
+
+  La comprobación del stderr se hace en memoria y solo produce un booleano. El stderr sigue sin reenviarse.
+- **Aislamiento (DN-1, aprobada):** sin cambios. `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` apuntan a un temporal propio que se borra al terminar, también si hay error. Se elimina toda otra variable `SEMGREP_*`.
+
+### 15.3 Cambios a §7.4 y §7.5 (reglas y extractor)
+
+- **Forma de las reglas.** Cada regla liga el argumento como `$ARG` y su `message` lleva **siempre** la metavariable, para evitar la deduplicación por rango. No hay reglas con mensaje fijo.
+  - **JavaScript/TypeScript:** `message: '$ARG'`. JS no tiene argumentos con nombre: `{ email }` es un `$ARG` posicional.
+  - **Python:** una sola regla por sumidero con `pattern-either` de la forma posicional `(..., $ARG, ...)` y de la forma con nombre `(..., $K=$ARG, ...)`, con `message: '$K|$ARG'`. En la forma posicional `$K` queda sin ligar. Si Semgrep lo deja literal, el mensaje es `$K|<texto>`; si lo vacía, es `|<texto>`. El spike (P15, ronda 1) fija cuál de las dos pasa. **Alternativa** si P15 muestra que CE rechaza la regla o mezcla formas: reglas aparte `<id>_kw`, con el coste de que `# nosemgrep: <id>` no cubre `<id>_kw`. Ver §15.6.
+  - Cada regla declara `metadata.rastro_message: arg | key_arg`, que indica cómo leer el mensaje. No se deduce del lenguaje.
+- **Lectura del mensaje** (extractor, en memoria):
+  - `arg`: todo el mensaje es el texto del argumento.
+  - `key_arg`: se parte en la **primera** `|`.
+    - Si la parte izquierda es `$K` o está vacía, el argumento es posicional y el texto es la parte derecha.
+    - Si es un identificador válido (`str.isidentifier()`, 64 caracteres o menos), se trata como `K=texto` con la gramática `k=v` de §7.5. Esto es DN-2 reinterpretada: la clave viene del mensaje y no de un rango.
+    - En cualquier otro caso el resultado se descarta.
+    - Una `|` dentro del argumento (`a | b`, `"x|y"`) queda en el texto y el tokenizador la trata como separador.
+- **Nombres:** se aceptan identificadores Unicode (`teléfono`, `año_nacimiento`) de 64 caracteres o menos. La normalización de F1 (`normalize_name`, que quita tildes) produce el nombre que sale en `names` y valida `^[a-z0-9_]{1,64}$`. Los literales nunca aportan nombres, aunque contengan un RUT o un correo.
+- **Varios argumentos en una llamada:** un resultado por argumento distinto. Dos argumentos con el mismo texto en la misma llamada dan **un** resultado. Es inofensivo, porque el hallazgo es la unión de nombres de la llamada (DP7).
+- **Sin caché:** el extractor no memoriza mensajes (nada de `lru_cache` ni estructuras globales). El texto vive solo durante la llamada que lo procesa.
+
+### 15.4 Cambios a §7.9 (`nosemgrep`)
+
+`summary.nosemgrep_ignored` se calcula con **dos corridas** de Semgrep sobre el mismo objetivo:
+
+- **Corrida A:** la normal, que respeta `nosemgrep`.
+- **Corrida B:** con `--disable-nosem`.
+- Una coincidencia de B es «ignorada» si su clave `(check_id, path, start.offset, end.offset)` no está en A. La clave no usa el mensaje.
+- Los hallazgos, `files_scanned` y `files_with_errors` salen de B. Se cuentan como ignoradas las llamadas que, clasificadas, habrían sido hallazgo, igual que en el plan aprobado.
+- El tiempo máximo global (300 s) cubre las **dos** corridas: la segunda recibe el tiempo que queda.
+- **Coste:** el tiempo de escaneo se duplica (unos 4,8 s por corrida trivial en Windows).
+
+### 15.5 Cambios a §9 (pruebas)
+
+- El spike queda como **prueba permanente** del comportamiento de CE. Falla si una versión nueva empieza a emitir `metavars` o `is_ignored`, deja de interpolar el mensaje, lo trunca o cambia el tipo de error de parseo. Cualquiera de esos cambios obliga a revisar esta enmienda.
+- **Privacidad con valor tipo RUT:** se siembra `12.345.678-5` (y `123456785`) como argumento literal, como argumento con nombre y dentro de un argumento de varias líneas. No aparece en stdout, stderr, el JSON ni los reportes HTML, MD y CSV.
+- **Windows:** con `TMP` largo, rastro sale con código 1 y el mensaje de §15.2, sin reenviar el stderr.
+
+### 15.6 Riesgos nuevos
+
+| Riesgo | Efecto | Tratamiento |
+| --- | --- | --- |
+| El diseño depende de un comportamiento no documentado de CE (interpolación del mensaje) | Una versión futura podría truncarlo, abreviarlo o quitarlo | Pruebas permanentes del spike. El extra fija `<2` y la CI avisa |
+| Interpolación recursiva: un argumento cuyo texto contiene `$K` o `$ARG` (identificadores válidos en JS) | Se extraen nombres erróneos. **No** expone nada nuevo: el texto sigue en memoria | P15 lo registra. Se documenta en §11 |
+| Argumentos de más de 4096 caracteres | Los nombres que pasan del tope no se ven | Se documenta en §11. Es la misma lógica de DP6 |
+| Dos corridas | El escaneo tarda el doble | Se acepta (decisión del propietario) |
+| Si la forma única con `$K` sin ligar falla (P15) | Hay que usar reglas `_kw` y `# nosemgrep: <id>` no cubre la variante con nombre | Se documenta que hay que usar `nosemgrep` sin id o listar ambos ids. Si se llega a esto, Claude informa al propietario |
+| El stdout de Semgrep, en memoria, contiene texto de todos los argumentos | Una excepción con el stdout encadenado o un `repr` del proceso podrían exponerlo | Todas las excepciones del runner se lanzan `from None`, con argumentos fijos. El catch-all de `scan-code` imprime un texto fijo y `pretty_exceptions_enable=False` sigue vigente. Las pruebas P-1, P-2 y P-7 lo cubren |
+| El log de Semgrep en el temporal privado podría citar mensajes | Quedaría texto en disco si el proceso muere antes de limpiar | El temporal se borra en `finally`. Si el proceso se mata, queda en `TMP` del usuario igual que hoy cualquier temporal. Se documenta |
