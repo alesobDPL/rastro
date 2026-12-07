@@ -40,8 +40,24 @@ KEYWORD_RULE = b"""\
   - id: rastro.probe.keyword
     languages: [python]
     severity: INFO
-    message: Sondeo
+    message: '$K|$ARG'
     pattern: $L.info(..., $K=$ARG, ...)
+"""
+POSITIONAL_RULE = PYTHON_RULE.replace(b"message: Sondeo", b"message: '$ARG'")
+EITHER_ARGUMENT_RULE = b"""\
+rules:
+  - id: rastro.probe.either
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    pattern-either:
+      - pattern: $L.info(..., $ARG, ...)
+      - pattern: $L.info(..., $K=$ARG, ...)
+  - id: rastro.probe.interpolation.js
+    languages: [javascript]
+    severity: INFO
+    message: '$ARG'
+    pattern: console.log($K, $ARG)
 """
 JAVASCRIPT_RULE = b"""\
   - id: rastro.probe.js
@@ -74,8 +90,7 @@ class Probe:
         self.home = tmp_path / "home"
         self.rules = tmp_path / "rules"
         self.targets = tmp_path / "targets"
-        temp = tmp_path / "temp"
-        for directory in (self.cwd, self.home, self.rules, self.targets, temp):
+        for directory in (self.cwd, self.home, self.rules, self.targets):
             directory.mkdir(parents=True)
 
         removed = {
@@ -96,9 +111,6 @@ class Probe:
             XDG_DATA_HOME=str(self.home),
             APPDATA=str(self.home),
             LOCALAPPDATA=str(self.home),
-            TMPDIR=str(temp),
-            TMP=str(temp),
-            TEMP=str(temp),
             PYTHONDONTWRITEBYTECODE="1",
             GIT_CONFIG_NOSYSTEM="1",
             GIT_CONFIG_GLOBAL=os.devnull,
@@ -172,18 +184,15 @@ def scanned(data):
     return [Path(entry).name for entry in entries]
 
 
-def offsets(metavar):
-    return tuple(metavar.get(edge, {}).get("offset") for edge in ("start", "end"))
+def result_messages(hits):
+    messages = [hit.get("extra", {}).get("message") for hit in hits]
+    message_types = [type(message).__name__ for message in messages]
+    assert all(kind == "str" for kind in message_types), "Revisar el tipo de extra.message"
+    return messages
 
 
-def position_fields(metavar):
-    return {
-        edge: {
-            field: type(metavar[edge][field]).__name__
-            for field in POSITIONS if field in metavar[edge]
-        }
-        for edge in ("start", "end") if isinstance(metavar.get(edge), dict)
-    }
+def result_key(hit):
+    return hit["check_id"], hit["path"], hit["start"]["offset"], hit["end"]["offset"]
 
 
 def proxy_env(port):
@@ -228,27 +237,31 @@ def write_parse_targets(probe):
     write_bytes(probe.rules / "probe.yml", PYTHON_RULE)
     for name in ("a.py", "b.py", "c.py"):
         write_bytes(probe.targets / name, b'logger.info("x", email)\n')
-    write_bytes(probe.targets / "roto.py", b"def (:\n")
+    write_bytes(probe.targets / "roto.py", b'x = "abc\n')
 
 
 def test_p01_version(probe):
     completed = probe.run("--version", timeout=60)
+    code = completed.returncode
     has_expected_version = b"1.188.0" in completed.stdout
-    print(f"P1 código={completed.returncode}, contiene 1.188.0={has_expected_version}")
-    assert completed.returncode == 0
-    assert has_expected_version
+    print(f"P1 código={code}, contiene 1.188.0={has_expected_version}")
+    assert code == 0, "Revisar el arranque de Semgrep"
+    assert has_expected_version, "Revisar la versión de Semgrep instalada"
 
 
 def test_p02_scan_flags_and_json(probe):
     write_call(probe)
     completed = probe.scan()
+    code = completed.returncode
     data = json_output(completed)
     fields = {
         key: type(data[key]).__name__ for key in ("results", "errors", "paths") if key in data
     }
-    print(f"P2 código={completed.returncode}, campos={fields}")
-    assert completed.returncode == 0
-    assert fields == {"results": "list", "errors": "list", "paths": "dict"}
+    print(f"P2 código={code}, campos={fields}")
+    assert code == 0, "Revisar los argumentos del escaneo local"
+    assert fields == {"results": "list", "errors": "list", "paths": "dict"}, (
+        "Revisar los campos del JSON de Semgrep"
+    )
 
 
 def test_p03_local_rules_do_not_connect(probe):
@@ -262,86 +275,94 @@ def test_p03_local_rules_do_not_connect(probe):
 
     codes = (direct.returncode, closed.returncode, listening.returncode)
     print(f"P3 códigos={codes}, conexiones={proxy.connections}")
-    assert proxy.connections == 0
-    assert codes == (0, 0, 0)
+    assert proxy.connections == 0, "Revisar el acceso a red con reglas locales"
+    assert codes == (0, 0, 0), "Revisar el escaneo local con proxy cerrado o de conteo"
     direct_hits = results(json_output(direct))
     closed_hits = results(json_output(closed))
     listening_hits = results(json_output(listening))
     same_results = direct_hits == closed_hits == listening_hits
     print(f"P3 conteos={(len(direct_hits), len(closed_hits), len(listening_hits))}, "
           f"results iguales={same_results}")
-    assert same_results
+    assert same_results, "Revisar si el proxy altera los resultados de reglas locales"
 
 
-def test_p04_metavariable_byte_offsets(probe):
-    write_bytes(probe.rules / "probe.yml", PYTHON_RULE)
-    source = '# ñandú café\r\nlogger.info("x", cliente.email)\r\n'.encode()
+def test_p04_call_positions_and_interpolated_argument(probe):
+    write_bytes(probe.rules / "probe.yml", POSITIONAL_RULE)
+    source = '# ñandú café\r\nlogger.info(cliente.email)\r\n'.encode()
     write_bytes(probe.targets / "probe.py", source)
     completed = probe.scan()
+    code = completed.returncode
     hits = results(json_output(completed))
-    metavars = [hit.get("extra", {}).get("metavars", {}).get("$ARG", {}) for hit in hits]
-    positions = [position_fields(arg) for arg in metavars]
-    ranges = [offsets(arg) for arg in metavars]
-    expected = b"cliente.email"
-    by_byte = any(
-        type(start) is int and type(end) is int and source[start:end] == expected
-        for start, end in ranges
+    count = len(hits)
+    print(f"P4 código={code}, resultados={count}")
+    assert code == 0, "Revisar el escaneo del objetivo UTF-8 con CRLF"
+    assert count == 1, "Revisar la cantidad de resultados para una llamada de un argumento"
+
+    hit = hits[0]
+    positions = {}
+    for edge in ("start", "end"):
+        location = hit.get(edge, {})
+        if isinstance(location, dict):
+            positions[edge] = {
+                field: location[field] for field in POSITIONS if type(location.get(field)) is int
+            }
+    has_positions = set(positions) == {"start", "end"} and all(
+        len(position) == len(POSITIONS) for position in positions.values()
     )
-    text = source.decode()
-    by_character = any(
-        type(start) is int and type(end) is int and text[start:end].encode() == expected
-        for start, end in ranges
-    )
-    print(f"P4 código={completed.returncode}, resultados={len(hits)}, posiciones={positions}, "
-          f"rango en bytes={by_byte}, en caracteres={by_character}")
-    assert completed.returncode == 0
-    assert by_byte
-    assert any(
-        schema == dict.fromkeys(("start", "end"), dict.fromkeys(POSITIONS, "int"))
-        and type(start) is int and type(end) is int and source[start:end] == expected
-        for schema, (start, end) in zip(positions, ranges, strict=True)
-    ), "La metavariable del argumento debe traer line, col y offset en ambos extremos"
+    extra = hit.get("extra", {})
+    has_metavars = "metavars" in extra
+    expected_message = extra.get("message") == "cliente.email"
+    print(f"P4 posiciones={positions}, extra.metavars presente={has_metavars}, "
+          f"extra.message esperado={expected_message}")
+    assert not has_metavars, "CE ahora emite metavars: revisar la enmienda 1"
+    assert has_positions, "Revisar start y end de la llamada (line, col y offset enteros)"
+    assert expected_message, "Revisar la interpolación del argumento en extra.message"
 
 
 def test_p05_one_match_per_argument(probe):
     rule = probe.rules / "probe.yml"
-    write_bytes(rule, PYTHON_RULE)
+    write_bytes(rule, POSITIONAL_RULE)
     write_bytes(probe.targets / "probe.py", b'logger.info("%s %s", rut, email)\n')
-    completed = probe.scan()
-    count = len(results(json_output(completed)))
-    print(f"P5 código={completed.returncode}, resultados con mensaje fijo={count}")
-    if count == 1:
-        write_bytes(rule, PYTHON_RULE.replace(b"message: Sondeo", b"message: Sondeo $ARG"))
-        expanded = probe.scan()
-        expanded_count = len(results(json_output(expanded)))
-        print(f"P5 código={expanded.returncode}, resultados con $ARG en mensaje={expanded_count}")
-    assert completed.returncode == 0
-    assert count == 3
+    expanded = probe.scan()
+    messages = result_messages(results(json_output(expanded)))
+    write_bytes(rule, PYTHON_RULE)
+    fixed = probe.scan()
+    fixed_count = len(results(json_output(fixed)))
+
+    codes = (expanded.returncode, fixed.returncode)
+    count = len(messages)
+    expected_messages = set(messages) == {'"%s %s"', "rut", "email"}
+    print(f"P5 códigos={codes}, resultados con interpolación={count}, "
+          f"mensajes esperados={expected_messages}, resultados con mensaje fijo={fixed_count}")
+    assert codes == (0, 0), "Revisar el escaneo con mensaje interpolado y con mensaje fijo"
+    assert count == 3 and expected_messages, "Revisar la interpolación de cada argumento"
+    assert fixed_count == 1, "Revisar la deduplicación de resultados con mensaje fijo"
 
 
 def test_p06_keyword_argument_binding(probe):
-    write_bytes(probe.rules / "probe.yml", PYTHON_RULE + KEYWORD_RULE)
-    source = b'log.info("evt", rut=r)\n'
-    write_bytes(probe.targets / "probe.py", source)
-    completed = probe.scan()
-    hits = results(json_output(completed))
-    labels = {b'"evt"': "posicional", b"rut=r": "clave y valor", b"r": "solo valor"}
-    bindings = {"rastro.probe": [], "rastro.probe.keyword": []}
-    for hit in hits:
-        rule = hit.get("check_id")
-        assert rule in bindings, "Se esperaba un identificador de sonda"
-        metavars = hit.get("extra", {}).get("metavars", {})
-        start, end = offsets(metavars.get("$ARG", {}))
-        valid_offsets = type(start) is int and type(end) is int
-        bound = labels.get(source[start:end], "otro rango") if valid_offsets else "sin offsets"
-        bindings[rule].append((bound, position_fields(metavars.get("$K", {}))))
-    print(f"P6 código={completed.returncode}, ligaduras y campos de $K={bindings}")
-    assert completed.returncode == 0
+    rule = probe.rules / "probe.yml"
+    write_bytes(probe.targets / "probe.py", b'log.info("evt", rut=r)\n')
+    write_bytes(rule, b"rules:\n" + KEYWORD_RULE)
+    keyword = probe.scan()
+    keyword_messages = result_messages(results(json_output(keyword)))
+    write_bytes(rule, POSITIONAL_RULE)
+    positional = probe.scan()
+    positional_messages = result_messages(results(json_output(positional)))
+
+    codes = (keyword.returncode, positional.returncode)
+    expected_keyword = keyword_messages == ["rut|r"]
+    only_positional = positional_messages == ['"evt"']
+    print(f"P6 códigos={codes}, conteos={(len(keyword_messages), len(positional_messages))}, "
+          f"clave y valor esperados={expected_keyword}, solo posicional={only_positional}")
+    assert codes == (0, 0), "Revisar el escaneo de la llamada con un argumento con nombre"
+    assert expected_keyword, "Revisar la interpolación de clave y valor del argumento con nombre"
+    assert only_positional, "Revisar si la regla posicional captura argumentos con nombre"
 
 
 def test_p07_scanned_files_and_parse_error(probe):
     write_parse_targets(probe)
     completed = probe.scan()
+    code = completed.returncode
     data = json_output(completed)
     paths = scanned(data)
     errors = data.get("errors")
@@ -351,12 +372,25 @@ def test_p07_scanned_files_and_parse_error(probe):
         error for error in errors
         if Path(error.get("path") or error.get("location", {}).get("path") or "").name == "roto.py"
     ]
-    kinds = [(error.get("type"), error.get("level")) for error in broken_errors]
-    print(f"P7 código={completed.returncode}, rutas={len(paths)}, errores={len(errors)}, "
-          f"errores del objetivo roto (type, level)={kinds}")
-    assert completed.returncode in (0, 1)
-    assert sorted(paths) == ["a.py", "b.py", "c.py", "roto.py"]
-    assert len(broken_errors) == 1
+    broken_count = len(broken_errors)
+    expected_paths = sorted(paths) == ["a.py", "b.py", "c.py", "roto.py"]
+    print(f"P7 código={code}, rutas={len(paths)}, errores={len(errors)}, "
+          f"errores del objetivo roto={broken_count}, rutas esperadas={expected_paths}")
+    assert code in (0, 1), "Revisar el código de salida cuando un objetivo no se puede parsear"
+    assert expected_paths, "Revisar si paths.scanned incluye el objetivo con error de parseo"
+    assert broken_count == 1, "Revisar la cantidad de errores asociados al objetivo roto"
+
+    error = broken_errors[0]
+    error_type = error.get("type")
+    first_type = error_type[0] if isinstance(error_type, list) and error_type else error_type
+    level = error.get("level")
+    type_label = first_type if isinstance(first_type, str) else type(first_type).__name__
+    level_label = level if isinstance(level, str) else type(level).__name__
+    partial_parsing = isinstance(error_type, list) and first_type == "PartialParsing"
+    has_text_message = isinstance(error.get("message"), str)
+    print(f"P7 type ({type(error_type).__name__})={type_label}, level={level_label}, "
+          f"type[0] PartialParsing={partial_parsing}, message es str={has_text_message}")
+    assert has_text_message, "Revisar la presencia y el tipo de errors[].message"
 
 
 def test_p08_exit_codes(probe):
@@ -369,9 +403,9 @@ def test_p08_exit_codes(probe):
     print(f"P8 códigos con y sin hallazgos y sin configuración={codes}")
     counts = (len(results(json_output(with_matches))), len(results(json_output(without_matches))))
     print(f"P8 conteos con y sin hallazgos={counts}")
-    assert codes[:2] == (0, 0)
-    assert codes[2] >= 2
-    assert counts[0] > 0 and counts[1] == 0
+    assert codes[:2] == (0, 0), "Revisar los códigos de salida con y sin hallazgos"
+    assert codes[2] >= 2, "Revisar el código de salida cuando falta la configuración"
+    assert counts[0] > 0 and counts[1] == 0, "Revisar el contraste de conteos de P8"
 
 
 def test_p09_nosemgrep(probe):
@@ -379,30 +413,36 @@ def test_p09_nosemgrep(probe):
     write_bytes(probe.targets / "probe.py", b'logger.info("x", email)  # nosemgrep: rastro.probe\n')
     normal = probe.scan()
     forced = probe.scan(flags=("--disable-nosem",))
-    hidden = results(json_output(normal))
-    visible = results(json_output(forced))
-    ignored = [hit.get("extra", {}).get("is_ignored") for hit in visible]
-    states = ["ausente" if value is None else type(value).__name__ for value in ignored]
-    flags = [value is True for value in ignored]
-    print(f"P9 códigos={(normal.returncode, forced.returncode)}, "
-          f"conteos={(len(hidden), len(visible))}, tipos de is_ignored={states}, verdad={flags}")
-    assert (normal.returncode, forced.returncode) == (0, 0)
-    assert (len(hidden), len(visible)) == (0, 1)
-    assert flags == [True]
+    normal_hits = results(json_output(normal))
+    forced_hits = results(json_output(forced))
+    codes = (normal.returncode, forced.returncode)
+    counts = (len(normal_hits), len(forced_hits))
+    print(f"P9 códigos={codes}, conteos={counts}")
+    assert codes == (0, 0), "Revisar el escaneo con y sin --disable-nosem"
+    assert counts == (0, 1), "Revisar la supresión de hallazgos mediante nosemgrep"
+
+    forced_hit = forced_hits[0]
+    has_is_ignored = "is_ignored" in forced_hit.get("extra", {})
+    found_in_normal = result_key(forced_hit) in {result_key(hit) for hit in normal_hits}
+    print(f"P9 extra.is_ignored presente={has_is_ignored}, "
+          f"clave en corrida normal={found_in_normal}")
+    assert not has_is_ignored, "CE ahora emite is_ignored: revisar la detección de nosemgrep"
+    assert not found_in_normal, "Revisar la comparación de las claves de las dos corridas"
 
 
 def test_p10_absolute_paths(probe):
     write_call(probe)
     completed = probe.scan()
+    code = completed.returncode
     hits = results(json_output(completed))
     paths = [hit.get("path") for hit in hits]
     absolute = sum(isinstance(path, str) and Path(path).is_absolute() for path in paths)
     separators = [separator for separator in ("\\", "/")
                   if any(isinstance(path, str) and separator in path for path in paths)]
-    print(f"P10 código={completed.returncode}, rutas={len(paths)}, "
+    print(f"P10 código={code}, rutas={len(paths)}, "
           f"absolutas={absolute}, separadores={separators}")
-    assert completed.returncode == 0
-    assert len(paths) == absolute > 0
+    assert code == 0, "Revisar el escaneo con objetivo absoluto y cwd separado"
+    assert len(paths) == absolute > 0, "Revisar la resolución de results[].path"
 
 
 def test_p11_default_exclusions_and_gitignore(probe):
@@ -426,14 +466,16 @@ def test_p11_default_exclusions_and_gitignore(probe):
             [git, *arguments], cwd=probe.targets, env=probe.env, capture_output=True,
             check=False, timeout=30,
         )
-        assert setup.returncode == 0, "Falló la preparación del repositorio temporal"
+        setup_code = setup.returncode
+        assert setup_code == 0, "Revisar la preparación del repositorio temporal"
 
     versioned = probe.scan()
     git_paths = scanned(json_output(versioned))
     known = [*files, "tracked.py", "untracked.py", "ignored.py"]
     print(f"P11 con Git código={versioned.returncode}, rutas={len(git_paths)}, rutas conocidas="
           f"{[name for name in known if Path(name).name in git_paths]}")
-    assert (plain.returncode, versioned.returncode) == (0, 0)
+    codes = (plain.returncode, versioned.returncode)
+    assert codes == (0, 0), "Revisar el escaneo con y sin un repositorio Git temporal"
 
 
 def test_p12_semgrep_test_separate_target_directory(probe):
@@ -460,7 +502,7 @@ def test_p12_semgrep_test_separate_target_directory(probe):
         print(f"P12 {label} código={completed.returncode}, comprobaciones={len(checks)}, "
               f"aprobadas={sum(check.get('passed') is True for check in checks)}, "
               f"objetivos emparejados={[name for name in targets if name in matched_names]}")
-    assert codes == [0, 0]
+    assert codes == [0, 0], "Revisar el emparejamiento de objetivos en semgrep --test"
 
 
 def test_p13_semgrep_writes_and_token(probe, tmp_path):
@@ -488,8 +530,8 @@ def test_p13_semgrep_writes_and_token(probe, tmp_path):
     print(f"P13 códigos={codes}, archivos en home={sorted(home_files)}, "
           f"settings redirigido={settings.is_file()}, log redirigido={log.is_file()}, "
           f"archivos en home redirigido={sorted(isolated_files)}, conexiones={proxy.connections}")
-    assert proxy.connections == 0
-    assert codes == (0, 0, 0)
+    assert proxy.connections == 0, "Revisar el acceso a red con un token ficticio en settings"
+    assert codes == (0, 0, 0), "Revisar el escaneo con ajustes y logs redirigidos"
 
 
 def test_p14_scan_time(probe):
@@ -497,7 +539,113 @@ def test_p14_scan_time(probe):
     started = monotonic()
     completed = probe.scan(timeout=60)
     elapsed = monotonic() - started
-    print(f"P14 código={completed.returncode}, duración={elapsed:.2f} s")
+    code = completed.returncode
+    print(f"P14 código={code}, duración={elapsed:.2f} s")
     json_output(completed)
-    assert completed.returncode in (0, 1)
-    assert elapsed < 60
+    assert code in (0, 1), "Revisar la finalización del escaneo con error de parseo"
+    assert elapsed < 60, "Revisar el tiempo del escaneo de cuatro objetivos"
+
+
+def test_p15_argument_interpolation_fidelity(probe):
+    write_bytes(probe.rules / "probe.yml", EITHER_ARGUMENT_RULE)
+    failures = []
+
+    def check(case, passed, detail):
+        if not passed:
+            failures.append(f"P15{case} {detail}")
+
+    def scan_case(case, source, suffix=".py"):
+        target = probe.targets / f"p15{case}{suffix}"
+        write_bytes(target, source)
+        completed = probe.scan(targets=target)
+        code = completed.returncode
+        print(f"P15{case} código={code}")
+        check(case, code == 0, "revisar el escaneo del objetivo de interpolación")
+        return result_messages(results(json_output(completed)))
+
+    messages = scan_case("a", b"logger.info(cliente.email)\n")
+    print(f"P15a mensajes={messages!r}")
+    check("a", messages in (["$K|cliente.email"], ["|cliente.email"]),
+          "revisar la interpolación cuando $K no está ligado")
+
+    messages = scan_case("b", b'log.info("evt", rut=cliente.rut)\n')
+    expected_keyword = messages.count("rut|cliente.rut") == 1
+    print(f"P15b conteo={len(messages)}, mensaje con nombre esperado={expected_keyword}")
+    check("b", expected_keyword, "revisar la interpolación de argumentos con nombre")
+
+    messages = scan_case(
+        "c",
+        b'logger.info({\r\n    "primera": 1,\r\n    "segunda": 2,\r\n    "tercera": 3,\r\n})\r\n',
+    )
+    has_keys = any(all(key in message for key in ('"primera"', '"segunda"', '"tercera"'))
+                   for message in messages)
+    has_crlf = any("\r\n" in message for message in messages)
+    has_lf = any("\n" in message.replace("\r\n", "") for message in messages)
+    print(f"P15c conteo={len(messages)}, tres claves={has_keys}, CRLF={has_crlf}, LF={has_lf}")
+    check("c", has_keys, "revisar la preservación de claves en argumentos multilínea")
+
+    messages = scan_case(
+        "d", b'logger.info({"relleno": "' + b"a" * 5000 + b'", "email": "x"})\n',
+    )
+    print(f"P15d longitudes={[len(message) for message in messages]}, "
+          f"clave final presente={any('email' in message for message in messages)}")
+
+    messages = scan_case("e", 'logger.info(teléfono_año, "ñandú")\n'.encode())
+    has_identifier = any(message.endswith("|teléfono_año") for message in messages)
+    has_literal = any(message.endswith('|"ñandú"') for message in messages)
+    print(f"P15e conteo={len(messages)}, identificador intacto={has_identifier}, "
+          f"literal intacto={has_literal}")
+    check("e", has_identifier and has_literal, "revisar la fidelidad de caracteres no ASCII")
+
+    messages = scan_case("f", b'logger.info(a | b)\nlog.info("e", flags=a | b)\n')
+    named_pipe_message = "flags|a | b"
+    positional_pipe = any(message.endswith("|a | b") and message != named_pipe_message
+                          for message in messages)
+    keyword_pipe = named_pipe_message in messages
+    print(f"P15f conteo={len(messages)}, barra en posicional={positional_pipe}, "
+          f"barra en argumento con nombre={keyword_pipe}")
+    check("f", positional_pipe and keyword_pipe, "revisar si se conserva | dentro de $ARG")
+
+    messages = scan_case("g", b"logger.info(x, x)\n")
+    one_message = messages in (["$K|x"], ["|x"])
+    print(f"P15g conteo={len(messages)}, mensaje esperado={one_message}")
+    check("g", one_message, "revisar la deduplicación de argumentos idénticos")
+
+    messages = scan_case("h", b"console.log(usuario, correo);\nconsole.log(usuario, $K);\n", ".js")
+    print(f"P15h mensajes={messages!r}, interpolación recursiva={'usuario' in messages}, "
+          f"referencia literal preservada={'$K' in messages}")
+
+    messages = scan_case(
+        "i", b'logger.info("12.345.678-5")\nlog.info("e", rut="12.345.678-5")\n',
+    )
+    positional_rut = any(message in ('$K|"12.345.678-5"', '|"12.345.678-5"')
+                         for message in messages)
+    keyword_rut = 'rut|"12.345.678-5"' in messages
+    print(f"P15i valor tipo RUT en posicional={positional_rut}, "
+          f"en argumento con nombre={keyword_rut}")
+    check("i", positional_rut and keyword_rut,
+          "el valor tipo RUT no llegó al mensaje, revisar la política de privacidad")
+
+    assert not failures, "\n".join(failures)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Firma de temporales exclusiva de Windows")
+def test_p16_long_windows_temp_path(probe, tmp_path):
+    write_call(probe)
+    temp_dir = tmp_path / ("t" * max(1, 99 - len(str(tmp_path))))
+    temp_dir.mkdir()
+    temp_path = str(temp_dir)
+    completed = probe.scan(overrides={"TMP": temp_path, "TEMP": temp_path})
+    code = completed.returncode
+    try:
+        json.loads(completed.stdout)
+    except ValueError:
+        valid_json = False
+    else:
+        valid_json = True
+    has_socketpair = b"socketpair" in completed.stderr
+    print(f"P16 código={code}, longitud del temporal={len(temp_path)}, "
+          f"stdout JSON válido={valid_json}, stderr contiene socketpair={has_socketpair}")
+    assert code == 2, "Revisar el código de la firma de temporales largos en Windows"
+    assert not valid_json, "Revisar si el runner debe tratar también una salida JSON"
+    assert has_socketpair, "Revisar el indicador socketpair del mensaje accionable del runner"
