@@ -1,4 +1,7 @@
 import os
+import shutil
+import sys
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -18,6 +21,20 @@ def pg_url() -> str:
         pytest.skip("La base de datos PostgreSQL de pruebas no está disponible")
 
     return url
+
+
+@pytest.fixture(scope="session")
+def semgrep_bin() -> Path:
+    if sys.prefix:
+        prefix = Path(sys.prefix)
+        for candidate in (prefix / "Scripts" / "semgrep.exe", prefix / "bin" / "semgrep"):
+            if candidate.is_file():
+                return candidate
+
+    binary = shutil.which("semgrep")
+    if binary:
+        return Path(binary)
+    pytest.skip("Semgrep no está instalado")
 
 
 @pytest.fixture(scope="session")

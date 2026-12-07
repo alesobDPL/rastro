@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+code = ["semgrep>=1.188.0,<2"]
 llm = ["openai>=1.0"]
 mysql = ["PyMySQL[rsa]>=1.1"]
 dev = [
@@ -36,11 +37,13 @@ addopts = "--import-mode=importlib"
 markers = [
     "integration: pruebas que requieren PostgreSQL",
     "mysql: pruebas que requieren MySQL",
+    "semgrep: pruebas que requieren Semgrep",
 ]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["eval/code_sample", "tests/semgrep/rule_targets"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

@@ -24,8 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,code]"
       - run: ruff check .
+      - run: semgrep --version
       - run: pytest
         env:
           RASTRO_TEST_DB_URL: postgresql://rastro:rastro_dev@localhost:54329/rastro
