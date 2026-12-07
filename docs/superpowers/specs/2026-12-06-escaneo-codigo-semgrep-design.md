@@ -301,7 +301,8 @@ Con Semgrep CE 1.188.0 (plan § Resultados del spike):
 - Las metavariables **sí se interpolan** en `extra.message`. Con `message: '$ARG'` el mensaje trae el texto del argumento. Con `'$K|$ARG'` en un argumento con nombre trae `rut|cliente.rut`. Se probó sin truncar con más de 600 caracteres, en varias líneas y con `ñ`/`é`.
 - Con un mensaje fijo, varios argumentos de una llamada dan **un** resultado (deduplicación por rango). Si el mensaje lleva la metavariable, sale uno por argumento distinto (P5).
 - Los `errors[].message` de Semgrep citan código fuente (P7).
-- En Windows, con `TMP` de unos 86 caracteres o más, Semgrep sale con código 2 y un error `socketpair` (límite de 108 bytes de los sockets AF_UNIX).
+- En Windows, con `TMP` de unos 86 caracteres o más (76 funciona), Semgrep sale con código 2, stdout `<ERROR: missing output>` (no es JSON) y stderr vacío con `--quiet`. *(Ronda 1 del spike, 2026-12-07: **no** aparece «socketpair» en stderr; la nota anterior era incorrecta.)*
+- *(Ronda 1 del spike)* CE trunca el `message` interpolado en ≈ 2080 caracteres: lo que pasa de ahí se pierde. Un argumento de 674 caracteres llega completo. Los valores (p. ej. un RUT) sí llegan al mensaje, así que el mensaje se trata como código fuente.
 
 ### 15.2 Cambios a §7.3 (ejecución)
 
@@ -310,11 +311,11 @@ Con Semgrep CE 1.188.0 (plan § Resultados del spike):
   - Se descartan `extra.lines`, `extra.fingerprint`, `extra.fix` y cualquier `extra.metavars` que traiga una versión futura.
   - De `errors[]` solo se usan la ruta y el **tipo** (primer elemento de `type`) para contarlos como `parse`, `timeout` u `other`. Su `message` y sus `spans` nunca se leen ni se reenvían.
 - **Lectura de archivos por rastro** (sustituye la viñeta del mismo nombre). rastro **ya no lee el código fuente**: todo el texto que analiza viene del mensaje de Semgrep. Se mantiene la comprobación de rutas. Un `path` que, una vez resuelto, sale de la raíz o pasa por un enlace simbólico se descarta.
-- **Tope:** el texto de cada mensaje se trunca a **4096 caracteres** antes de extraer. Sustituye al tope de 4 KB por rango y sigue la misma lógica de DP6: truncar en lugar de descartar.
-- **Temporales en Windows:** el runner **no redirige** `TMP`, `TEMP` ni `TMPDIR`: los hereda. Si Semgrep sale con código 2 sin JSON válido y su stderr contiene `socketpair`, rastro sale con código 1 y este mensaje:
+- **Tope:** el texto de cada mensaje se trunca a **2048 caracteres** antes de extraer (CE ya trunca en ≈ 2080; ronda 1 del spike). Sustituye al tope de 4 KB por rango y sigue la misma lógica de DP6: truncar en lugar de descartar.
+- **Temporales en Windows:** el runner **no redirige** `TMP`, `TEMP` ni `TMPDIR`: los hereda. Si, en Windows, Semgrep sale con código 2 sin JSON válido y la longitud del `TMP` efectivo es mayor que 76 caracteres, rastro sale con código 1 y este mensaje:
   > «Semgrep no pudo arrancar: la ruta de la carpeta temporal (TMP/TEMP) es demasiado larga. Define TMP y TEMP con una ruta corta (por ejemplo C:\Temp) y vuelve a intentarlo.»
 
-  La comprobación del stderr se hace en memoria y solo produce un booleano. El stderr sigue sin reenviarse.
+  La decisión usa solo el código de salida, la validez del JSON y la longitud de `TMP`; no lee el stderr, que sigue sin reenviarse. Con otro código ≥ 1 sin JSON, el error es el genérico de `SemgrepFailed`.
 - **Aislamiento (DN-1, aprobada):** sin cambios. `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` apuntan a un temporal propio que se borra al terminar, también si hay error. Se elimina toda otra variable `SEMGREP_*`.
 
 ### 15.3 Cambios a §7.4 y §7.5 (reglas y extractor)
@@ -357,7 +358,7 @@ Con Semgrep CE 1.188.0 (plan § Resultados del spike):
 | --- | --- | --- |
 | El diseño depende de un comportamiento no documentado de CE (interpolación del mensaje) | Una versión futura podría truncarlo, abreviarlo o quitarlo | Pruebas permanentes del spike. El extra fija `<2` y la CI avisa |
 | Interpolación recursiva: un argumento cuyo texto contiene `$K` o `$ARG` (identificadores válidos en JS) | Se extraen nombres erróneos. **No** expone nada nuevo: el texto sigue en memoria | P15 lo registra. Se documenta en §11 |
-| Argumentos de más de 4096 caracteres | Los nombres que pasan del tope no se ven | Se documenta en §11. Es la misma lógica de DP6 |
+| Argumentos de más de 2048 caracteres | Los nombres que pasan del tope no se ven | Se documenta en §11. Es la misma lógica de DP6 |
 | Dos corridas | El escaneo tarda el doble | Se acepta (decisión del propietario) |
 | Si la forma única con `$K` sin ligar falla (P15) | Hay que usar reglas `_kw` y `# nosemgrep: <id>` no cubre la variante con nombre | Se documenta que hay que usar `nosemgrep` sin id o listar ambos ids. Si se llega a esto, Claude informa al propietario |
 | El stdout de Semgrep, en memoria, contiene texto de todos los argumentos | Una excepción con el stdout encadenado o un `repr` del proceso podrían exponerlo | Todas las excepciones del runner se lanzan `from None`, con argumentos fijos. El catch-all de `scan-code` imprime un texto fijo y `pretty_exceptions_enable=False` sigue vigente. Las pruebas P-1, P-2 y P-7 lo cubren |

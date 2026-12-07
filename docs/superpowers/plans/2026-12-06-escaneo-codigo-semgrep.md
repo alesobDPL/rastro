@@ -56,7 +56,7 @@ Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 3. **Texto de argumentos y rutas** *(enmienda 1, Propuesta: rastro ya no lee rangos del archivo)*:
    - Toda ruta se resuelve y debe quedar dentro de la raíz.
    - Se descartan los resultados en enlaces simbólicos, incluido un directorio padre que sea enlace.
-   - El mensaje se trunca a 4096 caracteres.
+   - El mensaje se trunca a 2048 caracteres (Semgrep CE ya lo trunca en ≈ 2080).
    - El texto vive solo en memoria y no se cachea.
    - Las excepciones del runner se lanzan `from None` y con argumentos fijos.
    - `TMP`/`TEMP` no se redirigen.
@@ -98,7 +98,20 @@ Claude revisa estos puntos en cada lote y Opus los revisa en la revisión final.
 | P13 | Sin redirigir, Semgrep escribe `.semgrep/semgrep.log` y `.semgrep/settings.yml` en HOME. Con `SEMGREP_SETTINGS_FILE` y `SEMGREP_LOG_FILE` se respetan y HOME queda vacío; un `api_token` falso en `settings.yml` → 0 conexiones. DN-1 queda confirmada. |
 | P14 | ≈ 4,8 s por escaneo trivial. |
 
-**Hallazgo adicional de Windows (afecta al runner, no es un fallo de F5):** con `TMP` de ≥ ~86 caracteres Semgrep sale con código 2 y «Unix_error … socketpair» (límite de 108 bytes de un socket AF_UNIX). Con ≤ 76 caracteres funciona. El arnés del spike redirigía `TMP` a `tmp_path/temp` (ruta larga de pytest), por eso 12 de 14 sondeos fallaron en la primera corrida. **Diseño del runner:** no redirigir `TMP`/`TEMP`; si hace falta un directorio privado, usar una ruta corta; y traducir «código 2 + socketpair» a un mensaje accionable.
+**Hallazgo adicional de Windows (afecta al runner, no es un fallo de F5):** con `TMP` de ≥ ~86 caracteres Semgrep sale con código 2. Con ≤ 76 caracteres funciona. El arnés del spike redirigía `TMP` a `tmp_path/temp` (ruta larga de pytest), por eso 12 de 14 sondeos fallaron en la primera corrida. **Diseño del runner:** no redirigir `TMP`/`TEMP`; si hace falta un directorio privado, usar una ruta corta. *(La firma «socketpair» de esta primera nota quedó **corregida** por la ronda 1, abajo.)*
+
+**Resultados de la ronda 1 (2026-12-07, Windows, Semgrep CE 1.188.0; Claude corrió `tests/semgrep/test_spike.py` con el `basetemp` por defecto: 14 pasan, 2 fallan).** Tras la Enmienda 1 (Aprobada, Opción A), el mecanismo de interpolación en `message` queda validado: P4, P5, P6, P9 y P15 (a, b, c, e, f) pasan. Hallazgos nuevos, que alimentan T5–T7:
+
+| Observación | Consecuencia para el diseño |
+| --- | --- |
+| **Truncado del `message` interpolado en ≈ 2080 caracteres** (se observaron 2083–2087; un argumento de 674 caracteres llega completo). Lo que viene después se pierde. | El extractor trata el `message` como posiblemente truncado: toma los nombres que alcanza a leer y no falla. El tope documentado `MESSAGE_CAP` baja de 4096 a **2048** (margen bajo el límite observado). Una llamada con muchos argumentos largos puede perder nombres del final: queda en § Límites del README (T16). |
+| **Positional + kwarg en una sola regla:** para un match posicional el `message` trae el literal `$K\|cliente.email` (`$K` sin ligar). | Es válido: el extractor separa por el primer `\|`; si lo anterior es el literal `$K`, no hay nombre de clave. |
+| Argumentos multilínea conservan CRLF; tildes (`teléfono_año`, `"ñandú"`) intactas; `a \| b` intacto; duplicados (`logger.info(x, x)`) dan 1 resultado; en JS `console.log($K, $ARG)` interpola recursivamente (la referencia literal no se conserva). | El extractor normaliza CRLF antes de tokenizar, usa Unicode al normalizar nombres y no depende de la referencia literal. |
+| **Los valores (p. ej. un RUT) sí llegan al `message`.** | El `message` se trata como código fuente: solo vive en memoria, nunca se imprime, registra ni reenvía (P-1, P-3, P-7, P-8, T15). |
+| **TMP largo en Windows (≥ 86 caracteres; 76 funciona):** Semgrep sale con código 2, stdout `<ERROR: missing output>` (no es JSON), stderr vacío con `--quiet`. **No aparece «socketpair»** en stderr. Sin `--quiet`: «RPC subprocess failed: semgrep-core exited with code 1 / rule validation failed». El umbral exacto está entre 77 y 85. | Diseño de T6: en Windows, **código 2 + sin JSON válido + longitud de `TMP` > 76** → `SemgrepTempPathTooLong` (acciona: acortar `TMP`); en cualquier otro caso de código 2 → `SemgrepFailed` genérico. La prueba de T6 y la de T15 verifican por longitud de `TMP`, no por texto de stderr. |
+| **Errores de parseo:** `x = "abc\n` solo, o `x = "abc` sin salto de línea, **no** producen error; `x = "abc\nlogger.info(y)\n` o `logger.info(y\n` sí → `PartialParsing`, nivel `warn`, `code: 3`, con `path` y `type` como lista. | El fixture de P7 debe ser `x = "abc\nlogger.info(y)\n` (ronda 2). El runner cuenta los errores `PartialParsing` por `path` único sin leer `message` ni `spans`. |
+
+**Defectos que quedan en el spike (ronda 2, pequeña):** H5, el fixture de P7 no produce error de parseo (`broken_count == 0`); H6, la aserción de P16 exige «socketpair» en stderr, y la firma real no lo trae. Además, el caso (d) de P15 debe fijar el tope observado (≈ 2080) en lugar de suponer 4096.
 
 **Alternativa validada para el hallazgo P4/P6 (Propuesta, no aprobada):** la interpolación de metavariables en `message`. Con `message: '$ARG'` el mensaje trae el texto del argumento; con `message: '$K|$ARG'` en la regla de argumentos con nombre, trae `rut|cliente.rut`. Probado con argumentos de más de 600 caracteres, multilínea y con `ñ`/`é`: sin truncar. Los argumentos idénticos dentro de la misma llamada se deduplican (inofensivo). La regla posicional no liga argumentos con nombre; la de `$K=$ARG` sí.
 
@@ -208,9 +221,9 @@ El spike queda como **prueba permanente** del comportamiento de CE en el que se 
   - (h) JS `console.log($K, $ARG)`, con identificadores válidos en JS: se registran los mensajes. Documenta la interpolación recursiva.
   - (i) Valor tipo RUT: `logger.info("12.345.678-5")` y `log.info("e", rut="12.345.678-5")`. Se registra que el valor **sí** llega al mensaje. Esto justifica tratar el mensaje como código fuente.
 - **P16 (nueva), solo Windows** (`skipif(sys.platform != "win32")`):
-  - Con `TMP` y `TEMP` de 100 caracteres o más, creados bajo `tmp_path` solo para el subproceso de esta prueba, Semgrep sale con código 2, stdout sin JSON válido y `b"socketpair" in stderr`.
-  - La prueba solo comprueba el booleano y nunca imprime el stderr.
-  - Fija la firma que usa el runner para dar el mensaje accionable.
+  - Con `TMP` y `TEMP` de 100 caracteres o más, creados bajo `tmp_path` solo para el subproceso de esta prueba, Semgrep sale con código 2 y stdout sin JSON válido. *(Ronda 1: la firma real no incluye «socketpair»; la prueba solo registra ese booleano, no lo exige.)*
+  - La prueba nunca imprime el stderr.
+  - Fija la firma que usa el runner: código 2 + sin JSON + `TMP` largo.
 - **Reglas de las aserciones:**
   - las que registran comportamiento de CE fallan si CE cambia (el mensaje de la aserción dice qué revisar);
   - ninguna aserción pone en su mensaje el stdout, el stderr ni el texto de `errors[]`;
@@ -221,8 +234,8 @@ El spike queda como **prueba permanente** del comportamiento de CE en el que se 
 | --- | --- | --- |
 | P15 (a) o (b) no interpolan el texto, o CE rechaza la regla con `pattern-either` y `$K` sin ligar | T5 usa la alternativa: reglas Python `<id>_kw` con `message: '$K\|$ARG'` y `metadata.rastro_message: key_arg`, y las posicionales con `'$ARG'`. Se documenta la limitación de `nosemgrep` con id | Claude (margen), informando al propietario |
 | P15 (c), (e) o (f) alteran el texto más allá del fin de línea | **Alto del lote 1**: el extractor no puede confiar en el mensaje | Opus y el propietario |
-| P15 (d) trunca por debajo de 4096 | Se sigue. Se baja el tope documentado a lo observado | Claude (margen) |
-| P16 no reproduce `socketpair` | Se sigue. El runner traduce «código 2 sin JSON» al mensaje genérico de `SemgrepFailed` | Claude (margen) |
+| P15 (d) trunca por debajo de 4096 | **Ocurrió (≈ 2080).** Se sigue. `MESSAGE_CAP = 2048` | Claude (margen) |
+| P16 no reproduce `socketpair` | **Ocurrió.** El runner detecta por código 2 + sin JSON + longitud de `TMP` > 76 → `SemgrepTempPathTooLong`; si no, `SemgrepFailed` | Claude (margen) |
 
 ### Tarea T2 · Contrato `CodeScan` v1 (Codex)
 
@@ -450,14 +463,15 @@ T11 conecta los dos.
 - Constantes:
   - `MIN_SEMGREP_VERSION = (1, 188, 0)`;
   - `RULES_DIR: Path`, el directorio `rules` junto al módulo;
-  - `MESSAGE_CAP = 4096` *(enmienda 1, Propuesta: sustituye a `RANGE_CAP`; son caracteres del mensaje, no bytes del archivo)*;
+  - `MESSAGE_CAP = 2048` *(enmienda 1 y ronda 1 del spike: sustituye a `RANGE_CAP`; son caracteres del mensaje, no bytes del archivo; Semgrep CE trunca el mensaje interpolado en ≈ 2080)*;
+  - `WIN_TMP_SAFE_LEN = 76` *(ronda 1 del spike: con `TMP` de 86 o más caracteres Semgrep falla en Windows; 76 funciona)*;
   - `GLOBAL_TIMEOUT_S = 300` *(enmienda 1, Propuesta: presupuesto de las dos corridas juntas)*.
 - Excepciones:
   - `SemgrepNotFound`;
   - `SemgrepTooOld(version: str)`;
   - `SemgrepFailed(returncode: int)`, cuyo `str` no incluye stderr;
   - `SemgrepTimeout`;
-  - *(enmienda 1, Propuesta)* `SemgrepTempPathTooLong`. Se lanza con código 2, stdout sin JSON válido y `b"socketpair" in stderr`. Esa comprobación es el único uso del stderr: un booleano en memoria.
+  - *(enmienda 1, Propuesta)* `SemgrepTempPathTooLong`. Se lanza en Windows con código 2, stdout sin JSON válido y `len(TMP efectivo) > WIN_TMP_SAFE_LEN`. El runner no lee el stderr para decidirlo.
   - *(enmienda 1, Propuesta)* Todas se lanzan `from None` y sus argumentos son solo textos fijos, enteros o la versión. Nunca llevan stdout, stderr, mensajes ni rutas absolutas.
 - Funciones de localización y versión:
   - `find_semgrep() -> Path | None`, con el orden de §7.3;
@@ -498,7 +512,7 @@ T11 conecta los dos.
   - cada corrida llama a `subprocess.run(args, cwd=…, env=…, capture_output=True, timeout=<tiempo restante de GLOBAL_TIMEOUT_S>, shell=False, check=False)`, con el tiempo medido con `time.monotonic()`;
   - `files_scanned` y `errors` salen de B;
   - con `TimeoutExpired` lanza `SemgrepTimeout` `from None`. `TimeoutExpired` guarda el comando con rutas absolutas y la salida parcial;
-  - con código 2, stdout sin JSON válido y `b"socketpair" in stderr` lanza `SemgrepTempPathTooLong`; con otro código ≥ 1 sin JSON válido lanza `SemgrepFailed(code)`;
+  - en Windows, con código 2, stdout sin JSON válido y longitud del `TMP` efectivo (variable `TMP` del entorno de la corrida, o el directorio temporal del sistema) mayor que `WIN_TMP_SAFE_LEN`, lanza `SemgrepTempPathTooLong`; con otro código ≥ 1 sin JSON válido lanza `SemgrepFailed(code)`;
   - nunca devuelve ni registra stderr ni stdout. Los bytes quedan en variables locales.
 - `read_range` **se elimina** *(enmienda 1, Propuesta)*: rastro ya no lee el código fuente. La comprobación de rutas pasa a `_relative_path(root: Path, path: str) -> str | None`. Resuelve la ruta, exige que quede dentro de `root.resolve()`, rechaza cualquier componente que sea enlace simbólico desde `root` y devuelve la ruta relativa con «/».
 
@@ -524,7 +538,7 @@ T11 conecta los dos.
     - el extractor recibió exactamente esos 4 mensajes con su forma (`key_arg` para Python y `arg` para JS) y su lenguaje;
     - `"CANARIO-7f3a" not in repr(output)`, y ni `"cliente.email"` ni `"rut|r"` aparecen en `repr(output)`;
     - ningún campo de `RawMatch` es de tipo `str` con el texto de un mensaje.
-- *(enmienda 1, Propuesta)* Un mensaje de 10 000 caracteres llega al extractor con 4096.
+- *(enmienda 1, Propuesta)* Un mensaje de 10 000 caracteres llega al extractor con 2048.
 - *(enmienda 1, Propuesta)* Con `ignored_keys` que contiene la clave de uno de los resultados, solo los otros quedan `ignored`. `match_keys` sobre el mismo JSON devuelve 4 claves y no llama al extractor.
 - *(enmienda 1, Propuesta)* Con la alternativa de P15, `check_id` `rastro.python.logging_kw` da `rule_id == "rastro.python.logging"`.
 - *(enmienda 1, Propuesta)* Un resultado con `path` `..\\fuera.py` o fuera de `root` se descarta. Con `\` en una ruta de Windows sale `app/a.py`.
@@ -532,7 +546,7 @@ T11 conecta los dos.
   - se hacen exactamente dos llamadas: la primera sin `--disable-nosem` y la segunda con él;
   - la corrida A devuelve 1 resultado y la B, 2 → 1 `RawMatch` con `ignored`;
   - código 2, stdout vacío y stderr `CANARIO-7f3a` → `SemgrepFailed`;
-  - código 2, stdout vacío y stderr `… socketpair … CANARIO-7f3a` → `SemgrepTempPathTooLong`;
+  - plataforma simulada Windows, `TMP` de 100 caracteres, código 2, stdout vacío y stderr `CANARIO-7f3a` → `SemgrepTempPathTooLong`; con `TMP` de 40 caracteres, el mismo caso → `SemgrepFailed`;
   - en los dos casos anteriores, el canario no aparece en `str(exc)` ni en `repr(exc)`, y además `exc.__cause__ is None` y `exc.__suppress_context__`;
   - con `TimeoutExpired` (con `output` y `stderr` que contienen el canario) → `SemgrepTimeout`, con las mismas comprobaciones;
   - la segunda corrida recibe un `timeout` menor que `GLOBAL_TIMEOUT_S` si la primera consumió tiempo (se simula `time.monotonic`);
@@ -574,7 +588,7 @@ T11 conecta los dos.
   - Usan un tokenizador liviano para cadenas (comillas simples, dobles, triples, prefijos `f`/`r`/`b` y plantillas con acento grave), comentarios (`#`, `//` y `/* */`), identificadores y la puntuación `. ?. [ ] { } ( ) , : = * %`.
   - *(enmienda 1, Propuesta)* Cualquier otro carácter fuera de una cadena (`| & + - < > ! ;`, saltos de línea CRLF o LF, tabuladores) actúa como separador y no corta el análisis.
 - *(enmienda 1, Propuesta)* `extract_message(message: str, form: ArgForm, language: Language) -> ExtractedArg | None`. Cumple el contrato `ArgExtractor` de T6, y T11 la pasa a `run_semgrep`.
-  - Trunca `message` a `MESSAGE_CAP` (4096 caracteres) antes de nada; la constante se importa de `runner` o se repite con el mismo valor.
+  - Trunca `message` a `MESSAGE_CAP` (2048 caracteres) antes de nada; la constante se importa de `runner` o se repite con el mismo valor.
   - Con `form == "arg"`, aplica `extract_arg` al texto completo.
   - Con `form == "key_arg"`, parte el texto por el **primer** `|`:
     - sin `|` → `None`;
@@ -646,7 +660,7 @@ T11 conecta los dos.
 | python | key_arg | `año_nacimiento\|x` | (año_nacimiento, None), (x, None) | None |
 | python | key_arg | `$K\|{⏎    "rut": r,⏎    "email": e,⏎}` | (rut, None), (r, None), (email, None), (e, None) | None |
 | python | key_arg | `$K\|` + `"` + 600 × `a` + `" + cliente.email` (≈ 620 caracteres) | (email, cliente) | None |
-| python | key_arg | `$K\|` + `"` + 4100 × `a` + `" + cliente.email` (más de 4096) | — → `None` (el nombre queda tras el corte) | — |
+| python | key_arg | `$K\|` + `"` + 2100 × `a` + `" + cliente.email` (más de 2048) | — → `None` (el nombre queda tras el corte) | — |
 | javascript | arg | `{ email: u.correo, ...rest }` | (email, None), (correo, u), (rest, None) | None |
 | javascript | arg | `` `hola⏎${user.email}⏎fin` `` | (email, user) | None |
 | python | key_arg | `$K\|"12.345.678-5"` | — → `None` | — |
@@ -655,7 +669,7 @@ T11 conecta los dos.
 
 - *(enmienda 1, Propuesta)* `extract_message` sobre las mismas 500 cadenas aleatorias, con las dos formas, nunca lanza.
 - *(enmienda 1, Propuesta)* Una prueba comprueba con `inspect` que `extract.py` no usa `lru_cache`, `cache`, `global`, `logging` ni `print`.
-- Robustez: el mismo `extract_arg` sobre 500 cadenas aleatorias de hasta 4096 caracteres (semilla fija) nunca lanza.
+- Robustez: el mismo `extract_arg` sobre 500 cadenas aleatorias de hasta 2048 caracteres (semilla fija) nunca lanza.
 - **Privacidad:** para toda entrada de las dos tablas, ningún `name` ni `context` contiene un espacio, el texto `CANARIO`, `12.345.678`, `123456785` ni ningún dígito inicial *(enmienda 1, Propuesta: se añaden el RUT y las cifras)*.
 
 **Pasos:** las pruebas van primero. Luego la implementación. Cierra con `python -m pytest tests/unit/code/test_extract.py` y `ruff check .`.
@@ -1054,7 +1068,7 @@ Después del lote 3:
   Ni `12.345.678-5`, ni `12345678-5`, ni `123456785` aparecen en stdout, stderr, el JSON ni los reportes HTML, MD y CSV. Hay hallazgos con `names` que contienen `rut` y `email` (los nombres sí deben salir).
 - *(enmienda 1, Propuesta)* **TMP largo, solo en Windows** (`skipif` fuera de Windows): con `TMP` y `TEMP` apuntando a una carpeta creada de 100 o más caracteres, `rastro scan-code` sobre un repo mínimo:
   - sale con código 1 y el mensaje exacto de `SemgrepTempPathTooLong`;
-  - stderr no contiene `socketpair`, `Traceback` ni la ruta de esa carpeta.
+  - stderr no contiene `Traceback`, la ruta de esa carpeta ni texto de Semgrep.
   
   Si P16 no reprodujo el fallo, esta prueba verifica en cambio que el escaneo termina con código 0 o con el mensaje genérico de `SemgrepFailed`, sin texto de Semgrep.
 - **CA4 sobre el ejemplo:** en el JSON y los tres reportes de `eval/code_sample`:
@@ -1125,7 +1139,7 @@ Después del lote 3:
 | --- | --- | --- |
 | P-1 | `parse_output` descarta `lines`, `message`, `abstract_content`, `fix` y el texto de `errors[]` (canario en todos). *(enmienda 1, Propuesta)* `extra.message` solo se entrega al extractor; ni él ni `errors[].message`/`spans` aparecen en `repr` de la salida | T6 `test_runner.py` |
 | P-2 | `SemgrepFailed` y los mensajes de consola no llevan stderr ni rutas absolutas | T6 y T11 |
-| P-3 | El extractor nunca devuelve el contenido de un literal salvo claves con forma de identificador. *(enmienda 1, Propuesta)* Incluye `extract_message` en sus dos formas, mensajes de más de 4096 caracteres y `\|` dentro del argumento | T7 |
+| P-3 | El extractor nunca devuelve el contenido de un literal salvo claves con forma de identificador. *(enmienda 1, Propuesta)* Incluye `extract_message` en sus dos formas, mensajes de más de 2048 caracteres y `\|` dentro del argumento | T7 |
 | P-7 *(enmienda 1, Propuesta)* | Un RUT real (`12.345.678-5`, `123456785`) en literales, argumentos con nombre, f-strings y llamadas multilínea no aparece en stdout, stderr, el JSON ni los tres reportes | T7, T11 y T15 |
 | P-8 *(enmienda 1, Propuesta)* | Las excepciones del runner se lanzan `from None` con argumentos fijos; el directorio temporal privado desaparece; el aviso de TMP largo no reenvía stderr de Semgrep | T6, T11 y T15 |
 | P-4 | `CodeScan` solo admite `names` con `^[a-z0-9_]{1,64}$`; el schema no tiene `evidence`, `lines`, `snippet`, `code` ni `message` | T2 y T11 |
@@ -1143,7 +1157,7 @@ Todas son *decisión de Claude/Opus* (margen) y no reabren D1–D15.
 | DP3 | El spike responde P1–P14 con pruebas permanentes y un proxy que cuenta conexiones además del puerto cerrado |
 | DP4 | Golden del reporte de base en el lote 0, antes de tocar `report/` |
 | DP5 | Ids de reglas `rastro.python.*` y `rastro.js.*`, sin solapes. ~~`--disable-nosem` más `is_ignored` para contar `nosemgrep` (si P9 lo confirma)~~ *(enmienda 1, Propuesta)* `nosemgrep_ignored` sale de dos corridas (normal y con `--disable-nosem`), comparando la clave `(check_id, path, start.offset, end.offset)`; P9 confirmó que CE no emite `is_ignored` |
-| DP6 | ~~Rango de `$ARG` truncado a 4 KB en lugar de descartado.~~ *(enmienda 1, Propuesta)* El texto del argumento llega interpolado en `extra.message` y se trunca a 4096 caracteres antes del extractor; rastro no lee el código fuente. El hash de reglas va en orden por nombre, con `nombre\0contenido` |
+| DP6 | ~~Rango de `$ARG` truncado a 4 KB en lugar de descartado.~~ *(enmienda 1, Propuesta)* El texto del argumento llega interpolado en `extra.message` y se trunca a 2048 caracteres antes del extractor; rastro no lee el código fuente. El hash de reglas va en orden por nombre, con `nombre\0contenido` |
 | DP7 | Un hallazgo por llamada: los `$ARG` de la misma llamada se unen; los empates de reglas se resuelven por id |
 | DP8 | Gramática del extractor y de las etiquetas `expect:` (con ` sensitive` opcional); se descartan los nombres con último token `id` |
 | DP9 | `--inventory` reutiliza `_load_scan` de `report`. La coincidencia de tabla usa `normalize_name` o `singular_candidates` |
