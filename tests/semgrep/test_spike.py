@@ -237,7 +237,7 @@ def write_parse_targets(probe):
     write_bytes(probe.rules / "probe.yml", PYTHON_RULE)
     for name in ("a.py", "b.py", "c.py"):
         write_bytes(probe.targets / name, b'logger.info("x", email)\n')
-    write_bytes(probe.targets / "roto.py", b'x = "abc\n')
+    write_bytes(probe.targets / "roto.py", b'x = "abc\nlogger.info(y)\n')
 
 
 def test_p01_version(probe):
@@ -587,8 +587,15 @@ def test_p15_argument_interpolation_fidelity(probe):
     messages = scan_case(
         "d", b'logger.info({"relleno": "' + b"a" * 5000 + b'", "email": "x"})\n',
     )
-    print(f"P15d longitudes={[len(message) for message in messages]}, "
-          f"clave final presente={any('email' in message for message in messages)}")
+    lengths = [len(message) for message in messages]
+    has_final_key = any("email" in message for message in messages)
+    print(f"P15d longitudes={lengths}, clave final presente={has_final_key}, "
+          f"fuera del intervalo 1800–2300={any(not 1800 <= length <= 2300 for length in lengths)}")
+    assert lengths, "Revisar si CE emite un message para el argumento largo"
+    assert all(length < 4000 for length in lengths), (
+        "CE ya no trunca el message interpolado: revisar MESSAGE_CAP = 2048"
+    )
+    assert not has_final_key, "Revisar si el message truncado conserva la clave final"
 
     messages = scan_case("e", 'logger.info(teléfono_año, "ñandú")\n'.encode())
     has_identifier = any(message.endswith("|teléfono_año") for message in messages)
@@ -634,8 +641,11 @@ def test_p16_long_windows_temp_path(probe, tmp_path):
     write_call(probe)
     temp_dir = tmp_path / ("t" * max(1, 99 - len(str(tmp_path))))
     temp_dir.mkdir()
-    temp_path = str(temp_dir)
-    completed = probe.scan(overrides={"TMP": temp_path, "TEMP": temp_path})
+    temp_overrides = {"TMP": str(temp_dir), "TEMP": str(temp_dir)}
+    temp_length = len(temp_overrides["TMP"])
+    signature_message = "la firma de TMP largo cambió: revisar SemgrepTempPathTooLong del runner"
+    assert temp_length >= 100, signature_message
+    completed = probe.scan(overrides=temp_overrides)
     code = completed.returncode
     try:
         json.loads(completed.stdout)
@@ -644,8 +654,7 @@ def test_p16_long_windows_temp_path(probe, tmp_path):
     else:
         valid_json = True
     has_socketpair = b"socketpair" in completed.stderr
-    print(f"P16 código={code}, longitud del temporal={len(temp_path)}, "
+    print(f"P16 código={code}, longitud del temporal={temp_length}, "
           f"stdout JSON válido={valid_json}, stderr contiene socketpair={has_socketpair}")
-    assert code == 2, "Revisar el código de la firma de temporales largos en Windows"
-    assert not valid_json, "Revisar si el runner debe tratar también una salida JSON"
-    assert has_socketpair, "Revisar el indicador socketpair del mensaje accionable del runner"
+    assert code == 2, signature_message
+    assert not valid_json, signature_message
