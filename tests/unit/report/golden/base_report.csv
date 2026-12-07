@@ -1,0 +1,4 @@
+﻿schema,table,column,data_type,status,sensitive,categories,max_confidence,detectors,risk_score,risk_level,recommendations,dismissed,dismissal_reason,llm_outcome
+public,clientes,rut_cliente,text,personal,false,identifier,0.9,name,,,,false,,
+public,pedidos,""" a|b `x` ![i](u) [x](http://e.com) <script> *negrita* # título: \ 
+	{{ 7*7 }}",text,personal,false,identifier,0.9,name,,,,false,,
