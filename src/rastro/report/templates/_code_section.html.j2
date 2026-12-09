@@ -1,0 +1,50 @@
+{% macro code_table_head(headers) -%}
+<thead><tr>{% for name in headers %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+{%- endmacro %}
+<section id="codigo">
+  <h2>Código</h2>
+  <h3>Resumen</h3>
+  <dl class="metrics">
+    {% for name, value in code_view.summary %}
+    <div class="metric"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% if code_view.empty %}
+  <p class="muted">{{ code_empty_message }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      {{ code_table_head(code_headers) }}
+      <tbody>
+        {% for row in code_view.rows %}
+        <tr>
+          <th scope="row" data-label="Ruta" class="column literal">{{ row.path }}</th>
+          <td data-label="Línea">{{ row.line }}</td>
+          <td data-label="Tipo">{{ row.kind }}</td>
+          <td data-label="Sumidero o proveedor">{{ row.sink }}</td>
+          <td data-label="Categorías">{{ row.categories }}
+            {% if row.sensitive %}<span class="badge high">sensible</span>{% endif %}
+          </td>
+          <td data-label="Confianza">{{ row.confidence }}</td>
+          <td data-label="Cómo se detectó">{{ row.matched_as }}</td>
+          <td data-label="Recomendaciones">{{ row.recommendations }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if code_view.recommendations %}
+  <h3>Recomendaciones</h3>
+  <div class="recommendations">
+    {% for item in code_view.recommendations %}
+    <article class="recommendation">
+      <h4>{{ item.title }}</h4>
+      <p>{{ item.text }}</p>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <h3>Límites</h3>
+  <ul>{% for line in code_view.limits %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
