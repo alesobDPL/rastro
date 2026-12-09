@@ -1,0 +1,94 @@
+rules:
+  - id: rastro.python.logging
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_in_logs
+      sink: logging
+      rastro_message: key_arg
+    patterns:
+      - pattern-either:
+          - pattern: logging.$LEVEL(..., $ARG, ...)
+          - pattern: logging.$LEVEL(..., $K=$ARG, ...)
+          - pattern: $L.$LEVEL(..., $ARG, ...)
+          - pattern: $L.$LEVEL(..., $K=$ARG, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: '^(debug|info|warning|warn|error|exception|critical|log)$'
+
+  - id: rastro.python.print
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_in_logs
+      sink: print
+      rastro_message: key_arg
+    pattern-either:
+      - pattern: print(..., $ARG, ...)
+      - pattern: print(..., $K=$ARG, ...)
+
+  - id: rastro.python.segment
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: segment
+      rastro_message: key_arg
+    pattern-either:
+      - pattern: analytics.track(..., $ARG, ...)
+      - pattern: analytics.track(..., $K=$ARG, ...)
+      - pattern: analytics.identify(..., $ARG, ...)
+      - pattern: analytics.identify(..., $K=$ARG, ...)
+
+  - id: rastro.python.mixpanel
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: mixpanel
+      rastro_message: key_arg
+    patterns:
+      - pattern-either:
+          - pattern: $M.$METHOD(..., $ARG, ...)
+          - pattern: $M.$METHOD(..., $K=$ARG, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(track|people_set)$'
+      - pattern-not: analytics.$METHOD(...)
+      - pattern-not: posthog.$METHOD(...)
+
+  - id: rastro.python.posthog
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: posthog
+      rastro_message: key_arg
+    pattern-either:
+      - pattern: posthog.capture(..., $ARG, ...)
+      - pattern: posthog.capture(..., $K=$ARG, ...)
+      - pattern: posthog.identify(..., $ARG, ...)
+      - pattern: posthog.identify(..., $K=$ARG, ...)
+
+  - id: rastro.python.sentry
+    languages: [python]
+    severity: INFO
+    message: '$K|$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: sentry
+      rastro_message: key_arg
+    pattern-either:
+      - pattern: sentry_sdk.set_user(..., $ARG, ...)
+      - pattern: sentry_sdk.set_user(..., $K=$ARG, ...)
+      - pattern: sentry_sdk.set_context(..., $ARG, ...)
+      - pattern: sentry_sdk.set_context(..., $K=$ARG, ...)
+      - pattern: sentry_sdk.set_extra(..., $ARG, ...)
+      - pattern: sentry_sdk.set_extra(..., $K=$ARG, ...)
+      - pattern: sentry_sdk.capture_message(..., $ARG, ...)
+      - pattern: sentry_sdk.capture_message(..., $K=$ARG, ...)
