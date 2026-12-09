@@ -1,4 +1,5 @@
 import math
+import sys
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -179,7 +180,8 @@ def scan(
 
         text = result.to_json()
         if output is None:
-            typer.echo(text)
+            sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
             return
     except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
         _exit_with_error(str(exc), 2)

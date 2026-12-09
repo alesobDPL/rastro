@@ -129,6 +129,19 @@ def test_cli_accepts_minimum_sample_size(simulated_scan):
     assert request.sample_size == 1
 
 
+def test_cli_stdout_is_utf8_with_cp1252_console(simulated_scan):
+    _, run_scan = simulated_scan
+    payload = '{"tablas": ["datos-δ-á"]}'
+    run_scan.return_value.to_json.return_value = payload
+
+    result = CliRunner(charset="cp1252").invoke(
+        cli.app, ["scan", "postgresql://u:p@localhost/db", "--no-config"],
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout_bytes == (payload + "\n").encode("utf-8")
+
+
 @pytest.mark.parametrize("parent_is_file", [False, True])
 def test_cli_rejects_invalid_output_parent(monkeypatch, tmp_path, parent_is_file):
     parent = tmp_path / "no"

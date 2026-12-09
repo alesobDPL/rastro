@@ -1,4 +1,5 @@
 import json
+import os
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock
@@ -7,7 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from rastro.cli import app
-from rastro.code import runner
+from rastro.code import command, runner
 from rastro.code.extract import ExtractedArg, ExtractedName, extract_message
 from rastro.code.models import CodeFindingKind, CodeScan, FilesWithErrors, Language, Sink
 
@@ -86,6 +87,27 @@ def test_invalid_inventory(tmp_path, semgrep, contents, code, message):
     semgrep.assert_not_called()
 
 
+@pytest.mark.parametrize("hard_link", [False, True], ids=["same-path", "hard-link"])
+def test_rejects_inventory_as_output(tmp_path, monkeypatch, semgrep, inventory_file, hard_link):
+    original = inventory_file.read_bytes()
+    output = inventory_file
+    if hard_link:
+        output = tmp_path / "linked-inventory.json"
+        os.link(inventory_file, output)
+    load_scan = Mock(wraps=command._load_scan)
+    monkeypatch.setattr(command, "_load_scan", load_scan)
+
+    result = cli.invoke(app, [
+        "scan-code", str(tmp_path), "--inventory", str(inventory_file), "-o", str(output),
+    ])
+
+    assert_error(result, 2, "El archivo de salida no puede ser el del escaneo.", tmp_path)
+    assert inventory_file.read_bytes() == original
+    load_scan.assert_not_called()
+    runner.find_semgrep.assert_not_called()
+    semgrep.assert_not_called()
+
+
 @pytest.mark.parametrize("stage, failure, code, message", [
     ("find_semgrep", None, 2,
      'Para escanear código instala rastro[code]: pip install "rastro[code]".'),
@@ -127,6 +149,18 @@ def test_stdout_and_exclusions(tmp_path, monkeypatch, semgrep):
         tmp_path.resolve(), tmp_path.resolve(),
         excludes=["vendor/**", "dist/**"], extract=extract_message,
     )
+
+
+def test_stdout_is_utf8_with_cp1252_console(tmp_path, semgrep):
+    root = tmp_path / "datos-δ-á"
+    root.mkdir()
+
+    result = CliRunner(charset="cp1252").invoke(app, ["scan-code", str(root)])
+
+    assert result.exit_code == 0
+    scan = CodeScan.from_json(result.stdout_bytes.decode("utf-8"))
+    assert scan.source.root_name == root.name
+    assert result.stderr == SUMMARY.format(0) + "\n"
 
 
 def test_file_output_with_inventory(tmp_path, semgrep, inventory_file):

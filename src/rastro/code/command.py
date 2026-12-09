@@ -1,5 +1,7 @@
 """Comando de escaneo local de código."""
 
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -27,6 +29,11 @@ def scan_code(
         if not root.exists():
             _exit_with_error("La ruta a escanear no existe.", 2)
         if output is not None:
+            if inventory is not None and (
+                output.resolve() == inventory.resolve()
+                or (output.exists() and inventory.exists() and os.path.samefile(output, inventory))
+            ):
+                _exit_with_error("El archivo de salida no puede ser el del escaneo.", 2)
             if not output.parent.is_dir():
                 _exit_with_error(
                     "La carpeta del archivo de salida no existe. Créala antes de escanear.", 2
@@ -59,7 +66,8 @@ def scan_code(
         )
         payload = code_scan.to_json()
         if output is None:
-            typer.echo(payload)
+            sys.stdout.buffer.write((payload + "\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
         else:
             try:
                 output.write_text(payload + "\n", encoding="utf-8")
