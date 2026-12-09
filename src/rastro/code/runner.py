@@ -35,7 +35,10 @@ _LANGUAGES = {
     ".ts": Language.TYPESCRIPT,
     ".tsx": Language.TYPESCRIPT,
 }
-_PARSE_ERRORS = ("PartialParsing", "ParseError", "LexicalError", "SyntaxError")
+_PARSE_ERRORS = (
+    "PartialParsing", "ParseError", "LexicalError", "SyntaxError",
+    "Syntax error", "Lexical error", "Other syntax error",
+)
 
 
 class SemgrepNotFound(Exception):
@@ -325,13 +328,13 @@ def parse_output(
 
 def _scan(args: list[str], cwd: Path, env: dict[str, str], deadline: float) -> bytes:
     code, stdout = _invoke(args, cwd, env, deadline - time.monotonic())
-    if code and _decode_output(stdout) is None:
-        if sys.platform == "win32" and code == 2:
-            tmp = env["TMP"] if "TMP" in env else tempfile.gettempdir()
-            if len(tmp) > WIN_TMP_SAFE_LEN:
-                raise SemgrepTempPathTooLong() from None
-        raise SemgrepFailed(code) from None
-    return stdout
+    if code == 0:
+        return stdout
+    if code == 2 and sys.platform == "win32" and _decode_output(stdout) is None:
+        tmp = env["TMP"] if "TMP" in env else tempfile.gettempdir()
+        if len(tmp) > WIN_TMP_SAFE_LEN:
+            raise SemgrepTempPathTooLong() from None
+    raise SemgrepFailed(code) from None
 
 
 def run_semgrep(

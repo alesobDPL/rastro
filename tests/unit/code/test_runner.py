@@ -195,7 +195,10 @@ def test_match_keys_and_ignored(sample_output, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "parse_type", ["PartialParsing", "ParseError", "LexicalError", "SyntaxError"],
+    "parse_type", [
+        "PartialParsing", "ParseError", "LexicalError", "SyntaxError",
+        "Syntax error", "Lexical error", "Other syntax error",
+    ],
 )
 def test_error_counts_by_distinct_path_and_type(tmp_path, parse_type):
     raw = make_output(errors=[
@@ -346,12 +349,12 @@ def test_run_semgrep_two_isolated_runs(tmp_path, monkeypatch, binary):
 
 @pytest.mark.parametrize("platform, tmp_length, code, raw, error_name", [
     ("linux", 100, 2, b"", "SemgrepFailed"),
-    ("win32", 100, 2, b"", "SemgrepTempPathTooLong"),
+    ("win32", 77, 2, b"", "SemgrepTempPathTooLong"),
     ("win32", 40, 2, b"", "SemgrepFailed"),
     ("win32", 76, 2, b"", "SemgrepFailed"),
     ("win32", None, 2, b"", "SemgrepTempPathTooLong"),
     ("win32", 100, 1, b"", "SemgrepFailed"),
-    ("win32", 100, 2, make_output(), None),
+    ("win32", 100, 2, make_output(), "SemgrepFailed"),
     ("linux", 40, 0, CANARY.encode(), "ValueError"),
 ])
 def test_run_semgrep_exit_codes(
@@ -374,24 +377,34 @@ def test_run_semgrep_exit_codes(
         (cwd[-1] / "private.log").write_text(CANARY)
         return subprocess.CompletedProcess(args, code, raw, CANARY.encode())
 
-    def scan():
-        return runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
-
     monkeypatch.setattr(runner.subprocess, "run", run)
-    if error_name is None:
-        assert scan().matches == []
-        assert len(cwd) == 2
-    else:
-        error = ValueError if error_name == "ValueError" else getattr(runner, error_name)
-        with pytest.raises(error) as caught:
-            scan()
-        assert_private_exception(caught.value)
-        if error is runner.SemgrepFailed:
-            assert str(caught.value) == f"Semgrep no pudo completar el análisis (código {code})."
-        assert len(cwd) == 1
+    error = ValueError if error_name == "ValueError" else getattr(runner, error_name)
+    with pytest.raises(error) as caught:
+        runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
+    assert_private_exception(caught.value)
+    if error is runner.SemgrepFailed:
+        assert str(caught.value) == f"Semgrep no pudo completar el análisis (código {code})."
+    assert len(cwd) == 1
     assert all(not path.exists() for path in cwd)
     captured = capsys.readouterr()
     assert CANARY not in captured.out + captured.err + caplog.text
+
+
+@pytest.mark.parametrize("code", [1, 2, 7])
+@pytest.mark.parametrize("failed_run", [1, 2])
+def test_nonzero_with_findings_aborts_either_run(tmp_path, monkeypatch, binary, code, failed_run):
+    raw = make_output(make_hit("app.py", f"$K|{CANARY}"), scanned=["app.py"])
+    invoke = Mock(side_effect=[(0, raw)] * (failed_run - 1) + [(code, raw)])
+    monkeypatch.setattr(runner, "_invoke", invoke)
+    extract = Mock()
+
+    with pytest.raises(runner.SemgrepFailed) as caught:
+        runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=extract)
+
+    assert caught.value.returncode == code
+    assert_private_exception(caught.value)
+    assert invoke.call_count == failed_run
+    extract.assert_not_called()
 
 
 def test_run_semgrep_timeout_cleans_up(tmp_path, monkeypatch, binary, capsys, caplog):

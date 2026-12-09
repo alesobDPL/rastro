@@ -14,6 +14,8 @@ from time import monotonic
 
 import pytest
 
+from rastro.code.runner import RULES_DIR, _count_errors
+
 
 def find_semgrep():
     prefix = Path(sys.prefix)
@@ -658,3 +660,21 @@ def test_p16_long_windows_temp_path(probe, tmp_path):
           f"stdout JSON válido={valid_json}, stderr contiene socketpair={has_socketpair}")
     assert code == 2, signature_message
     assert not valid_json, signature_message
+
+
+@pytest.mark.semgrep
+def test_p17_broken_yaml_alongside_packaged_rules(probe):
+    for rule in RULES_DIR.glob("*.yml"):
+        write_bytes(probe.rules / rule.name, rule.read_bytes())
+    write_bytes(probe.rules / "broken.yml", b"rules: [\n")
+    write_bytes(probe.targets / "target.py", b"logger.info(email)\n")
+    code = probe.scan().returncode
+    assert code != 0, "Una regla YAML rota debe hacer fallar el escaneo"
+
+
+@pytest.mark.semgrep
+def test_p18_binary_python_counts_as_parse_error(probe):
+    write_bytes(probe.targets / "binary.py", b"\x00\xff\x00\xff\n")
+    completed = probe.scan(config=RULES_DIR)
+    assert completed.returncode == 0, "El error de un archivo no debe abortar el escaneo"
+    assert _count_errors(json_output(completed).get("errors")).parse == 1
