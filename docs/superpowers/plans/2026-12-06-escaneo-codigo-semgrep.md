@@ -809,6 +809,14 @@ T11 conecta los dos.
 - Create: `src/rastro/code/build.py` y `src/rastro/code/command.py`.
 - Modify: `src/rastro/cli.py`, solo para registrar el comando `scan-code` con su clase de errores de uso.
 - Create (test): `tests/unit/code/test_build.py` y `tests/unit/code/test_command.py` (con runner simulado).
+- *(enmienda 2, Aprobada 2026-12-08)* Modify: `src/rastro/code/runner.py`, `tests/unit/code/test_runner.py` y `tests/semgrep/test_spike.py`, solo para lo de la subsección siguiente.
+
+**Correcciones del runner** *(enmienda 2, Aprobada 2026-12-08; leer spec §16.1 y §16.2)*:
+1. `_scan` lanza `SemgrepFailed(código)` con cualquier código distinto de 0, también con JSON válido, en las dos corridas. Probar 1, 2 y 7 con `{"results":[...],"errors":[],"paths":{"scanned":[...]}}`. `run_semgrep` nunca devuelve `SemgrepOutput` en ese caso.
+2. Código 2, stdout que no es JSON, `win32` y `TMP` de 77 caracteres o más → `SemgrepTempPathTooLong`. Con `TMP` de 76 o menos, o con código 2 y JSON válido → `SemgrepFailed(2)`.
+3. Con código 0, los errores `PartialParsing`, `Syntax error`, `Lexical error` y `Other syntax error` (como cadena o lista) cuentan en `parse`; `Timeout` en `timeout`; el resto en `other`. Los nombres que el runner ya reconoce se conservan.
+4. Ninguna excepción incluye stdout ni stderr (`from None`, argumentos fijos). Las pruebas actuales de `test_runner.py` siguen pasando; si una fija el comportamiento anterior de «código distinto de 0 con JSON válido», se cambia y se declara en la entrega.
+5. `test_spike.py` suma dos comprobaciones: una regla YAML rota junto a las empaquetadas hace que Semgrep salga con código distinto de 0, y un `.py` binario produce un error que `_count_errors` cuenta como `parse`. Claude las corre en Windows.
 
 **Interfaces (Produces):**
 - `build.load_recommendations() -> list[Recommendation]`, que lee `recommendations.yml` del paquete con `importlib.resources`.
@@ -976,6 +984,10 @@ T11 conecta los dos.
 
 Después del lote 3:
 
+0. *(enmienda 2, Aprobada 2026-12-08)* **Antes de medir**, un encargo de corrección obligatorio sobre `rules/javascript.yml`, `tests/semgrep/rule_targets/*` y sus pruebas (spec §16.3):
+   - los objetivos incluyen, y las reglas detectan con su sumidero correcto: `window.console.log(x)`, `globalThis.console.error(x)`, `window.analytics.track(x)`, `window.mixpanel.identify(x)`, `window.posthog.capture(x)`, `window.Sentry.setUser(x)`, `window.amplitude.setUserId(x)`, `window.gtag(x)`, `window.fbq(x)`, `window.dataLayer.push(x)`, `globalThis.dataLayer.push(x)`, `dataLayer?.push(x)`, `analytics?.track(x)`, `window.dataLayer?.push(x)`, `gtag?.(x)` y `this.logger.info(x)`;
+   - `window.console.info(x)` da el sumidero `console`, no `logging`; `window.foo.push(x)` y `window.location.assign(x)` no dan resultados;
+   - `test_rules.py` y `test_rules_data.py` pasan y ningún sumidero nuevo cambia `rastro_category`.
 1. Claude corre `rastro scan-code eval/code_sample -o eval/results/code.json` y `python -m eval.evaluate_code …` en Windows, y la CI corre el mismo escaneo en Linux.
 2. Si el recall de `dev` es menor que 100 %, Claude redacta **encargos de corrección** que solo pueden tocar `rules/*.yml`, `tests/semgrep/rule_targets/*`, `extract.py`, `classify.py` y sus pruebas.
 3. Solo se mira la lista de FP y FN de `dev`. El holdout se informa y no se usa para ajustar. Una etiqueta de `dev` mal puesta se corrige solo con el visto bueno de Claude, anotado en la bitácora.
@@ -1178,10 +1190,10 @@ Todas son *decisión de Claude/Opus* (margen) y no reabren D1–D15.
 | 2 | T8 clasificación | `src/rastro/code/classify.py`, `tests/unit/code/test_classify.py` | Ninguna | T7 (y DN-2 si P6 lo requiere) |
 | 2 | T9 ejemplo `dev` | `eval/code_sample/README.md`, `eval/code_sample/{vet,shop}/**`, `tests/eval/test_code_sample_dev.py` | Ninguna | Lote 0 (ruff excluye el ejemplo) |
 | 2 | T10 `holdout` | `eval/code_sample/holdout/**`, `tests/eval/test_code_sample_holdout.py` | Ninguna | Lote 0 |
-| 3 | T11 comando | `src/rastro/code/build.py`, `src/rastro/code/command.py`, `src/rastro/cli.py`, `tests/unit/code/test_build.py`, `tests/unit/code/test_command.py` | Ninguna | T6, T8 |
+| 3 | T11 comando | `src/rastro/code/build.py`, `src/rastro/code/command.py`, `src/rastro/cli.py`, `tests/unit/code/test_build.py`, `tests/unit/code/test_command.py`; *(enmienda 2)* `src/rastro/code/runner.py`, `tests/unit/code/test_runner.py`, `tests/semgrep/test_spike.py` | *(enmienda 2)* `test_runner.py` y `test_spike.py` | T6, T8 |
 | 3 | T12 evaluador | `eval/evaluate_code.py`, `tests/eval/test_evaluate_code.py` | Ninguna | T2 (gramática de T9) |
 | 3 | T13 reporte de código | `src/rastro/report/code_{view,html,markdown,csv}.py`, `src/rastro/report/templates/{_styles,_code_section,code_report}.html.j2`, `tests/unit/report/code_scans.py`, `tests/unit/report/test_code_report.py`, `tests/unit/report/test_code_templates_data.py` | Ninguna | T2 |
-| M1 | Medición y ajuste (Claude, más correcciones de Codex si hacen falta) | Solo `rules/*`, `rule_targets/*`, `extract.py`, `classify.py` y sus pruebas | Ninguna | Lote 3, T5, T9 y T10 |
+| M1 | Corrección obligatoria de sumideros *(enmienda 2)*, medición y ajuste (Claude, más correcciones de Codex) | Solo `rules/*`, `rule_targets/*`, `extract.py`, `classify.py` y sus pruebas | Ninguna | Lote 3, T5, T9 y T10 |
 | 4 | T14 `report` y `--code` | `src/rastro/report/command.py`, `src/rastro/report/html.py`, `src/rastro/report/markdown.py`, `src/rastro/report/templates/report.html.j2`, `tests/unit/report/test_report_code_command.py` | Ninguna (el golden de T3 debe seguir igual) | T13 y T3 |
 | 4 | T15 punta a punta y privacidad | `tests/semgrep/test_scan_code_e2e.py`, `tests/semgrep/test_privacy.py` | Ninguna | T11, T13, T9 y M1 |
 | 4 | T16 README | `README.md` | Ninguna | M1 (cifras) y T11 |

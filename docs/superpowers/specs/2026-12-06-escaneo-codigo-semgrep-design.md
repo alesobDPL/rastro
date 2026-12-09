@@ -6,6 +6,8 @@ Estado: **Aprobado** el 2026-12-06 por el propietario («Sí, aprobar todo»): d
 
 **Enmienda 1 (spike): Aprobada** por el propietario el 2026-12-07 (redactada como Propuesta por el subagente Opus el 2026-12-06), al final del documento (§15). Traduce la Opción A, que el propietario aprobó el 2026-12-06, a cambios en §7.3, §7.4, §7.5, §7.9, §9 y §11. Aprobada: la enmienda rige sobre el texto anterior.
 
+**Enmienda 2 (revisión del lote 1): Aprobada** el 2026-12-08 por Claude, con la instrucción del propietario para F5 (§16). Rige sobre el texto anterior.
+
 ## 1. Intención
 
 Rastro sabe hoy **qué datos personales guarda una base**. F5 responde la pregunta siguiente de la idea original: **dónde se filtran desde el código**. Busca dos fugas concretas y frecuentes:
@@ -363,3 +365,41 @@ Con Semgrep CE 1.188.0 (plan § Resultados del spike):
 | Si la forma única con `$K` sin ligar falla (P15) | Hay que usar reglas `_kw` y `# nosemgrep: <id>` no cubre la variante con nombre | Se documenta que hay que usar `nosemgrep` sin id o listar ambos ids. Si se llega a esto, Claude informa al propietario |
 | El stdout de Semgrep, en memoria, contiene texto de todos los argumentos | Una excepción con el stdout encadenado o un `repr` del proceso podrían exponerlo | Todas las excepciones del runner se lanzan `from None`, con argumentos fijos. El catch-all de `scan-code` imprime un texto fijo y `pretty_exceptions_enable=False` sigue vigente. Las pruebas P-1, P-2 y P-7 lo cubren |
 | El log de Semgrep en el temporal privado podría citar mensajes | Quedaría texto en disco si el proceso muere antes de limpiar | El temporal se borra en `finally`. Si el proceso se mata, queda en `TMP` del usuario igual que hoy cualquier temporal. Se documenta |
+
+## 16. Enmienda 2 (revisión del lote 1)
+
+Estado: **Aprobada** el 2026-12-08 por Claude según la instrucción del propietario para F5 (redactada como Propuesta por el subagente Opus el mismo día). No cambia el contrato `CodeScan` v1 ni D1-D7: cierra un hueco de §7.3 para que cumpla D7 y corrige formas sintácticas de sumideros ya aprobados.
+
+Medido en Windows con Semgrep CE 1.188.0, `--json --quiet`, sin `--error` ni `--strict`:
+
+- Sintaxis rota → 0 (`PartialParsing`). Archivo binario `.py` → 0 (`Lexical error`, con espacio; `type` es cadena, no lista). Sin archivos analizables → 0.
+- Regla YAML inválida → 7 con JSON válido y 0 resultados. Una regla rota entre las buenas → 2 con JSON válido y resultados parciales.
+
+### 16.1 Cambios a §7.3 (códigos de Semgrep)
+
+Sustituye la viñeta «Stderr de Semgrep»:
+
+- Con nuestros argumentos, el único código legítimo es **0**: el 1 solo aparece con `--error`, y los errores por archivo (parseo, léxico, tiempo) salen con 0 y se cuentan en `files_with_errors`.
+- **Cualquier código distinto de 0 es fallo** (exit 1, `SemgrepFailed`), haya o no JSON válido. Un JSON con código ≠ 0 nunca se usa: puede ser parcial y daría un «sin hallazgos» falso.
+- Orden de la comprobación, sin cambios en el caso Windows: si el código es 2, no hay JSON válido, es Windows y el `TMP` efectivo pasa de 76 caracteres → `SemgrepTempPathTooLong`. En cualquier otro caso con código ≠ 0 → `SemgrepFailed(código)`.
+- Se aplica a las dos corridas (§15.4). El stderr sigue sin leerse ni reenviarse.
+
+### 16.2 Cambios a §15.2 (tipos de error)
+
+Cuentan como `parse` los tipos `PartialParsing`, `Syntax error`, `Lexical error` y `Other syntax error` (forma real de CE 1.188.0, con espacio), además de los que el runner ya reconoce. `Timeout` sigue en `timeout` y el resto en `other`. `type` puede ser cadena o lista; si es lista se usa el primer elemento.
+
+### 16.3 Cambios a §7.4 (formas de los sumideros JS/TS)
+
+La lista de sumideros es [MARGEN] y no cambia. Cada sumidero de la columna JavaScript/TypeScript se detecta también:
+
+- con prefijo `window.` o `globalThis.` (`window.dataLayer.push`, la forma del fragmento de Google Tag Manager; `window.gtag(...)`, `globalThis.analytics.track(...)`, `window.console.log(...)`);
+- con encadenamiento opcional en el objeto o en la llamada (`dataLayer?.push(...)`, `analytics?.track(...)`, `window.dataLayer?.push(...)`, `gtag?.(...)`).
+
+`window.console.*` y `globalThis.console.*` son `console`, no `logging`. Quedan fuera y se documentan en §11: el acceso por corchetes (`window['dataLayer']`), los alias (`const dl = window.dataLayer`) y el `!` de TypeScript.
+
+### 16.4 Dónde se corrige
+
+- E48 y E49 se aceptan tal como están: cumplen el plan, y nada usa el runner hasta T11.
+- §16.1 y §16.2 se añaden a **T11** (lote 3), que suma `src/rastro/code/runner.py`, `tests/unit/code/test_runner.py` y `tests/semgrep/test_spike.py` a sus archivos. Ninguna otra tarea del lote 3 los toca.
+- §16.3 entra en **M1**, que ya tiene `rules/*` y `rule_targets/*` en su alcance, como corrección obligatoria antes de medir.
+- El spike permanente (§15.5) suma dos comprobaciones: una regla rota sale con código ≠ 0, y un `.py` binario da un tipo que el runner cuenta como `parse`.
