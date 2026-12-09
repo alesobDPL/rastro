@@ -1,0 +1,123 @@
+rules:
+  - id: rastro.js.console
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_in_logs
+      sink: console
+      rastro_message: arg
+    patterns:
+      - pattern: console.$LEVEL(..., $ARG, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: '^(log|info|warn|error|debug|trace)$'
+
+  - id: rastro.js.logger
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_in_logs
+      sink: logging
+      rastro_message: arg
+    patterns:
+      - pattern: $L.$LEVEL(..., $ARG, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: '^(debug|info|warn|error|fatal|trace)$'
+      - pattern-not: console.$LEVEL(...)
+
+  - id: rastro.js.segment
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: segment
+      rastro_message: arg
+    pattern-either:
+      - pattern: analytics.track(..., $ARG, ...)
+      - pattern: analytics.identify(..., $ARG, ...)
+      - pattern: analytics.page(..., $ARG, ...)
+
+  - id: rastro.js.mixpanel
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: mixpanel
+      rastro_message: arg
+    pattern-either:
+      - pattern: mixpanel.track(..., $ARG, ...)
+      - pattern: mixpanel.identify(..., $ARG, ...)
+      - pattern: mixpanel.people.set(..., $ARG, ...)
+
+  - id: rastro.js.posthog
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: posthog
+      rastro_message: arg
+    pattern-either:
+      - pattern: posthog.capture(..., $ARG, ...)
+      - pattern: posthog.identify(..., $ARG, ...)
+
+  - id: rastro.js.sentry
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: sentry
+      rastro_message: arg
+    pattern-either:
+      - pattern: Sentry.setUser(..., $ARG, ...)
+      - pattern: Sentry.setContext(..., $ARG, ...)
+      - pattern: Sentry.setExtra(..., $ARG, ...)
+      - pattern: Sentry.captureMessage(..., $ARG, ...)
+
+  - id: rastro.js.amplitude
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: amplitude
+      rastro_message: arg
+    pattern-either:
+      - pattern: amplitude.track(..., $ARG, ...)
+      - pattern: amplitude.setUserId(..., $ARG, ...)
+
+  - id: rastro.js.gtag
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: gtag
+      rastro_message: arg
+    pattern: gtag(..., $ARG, ...)
+
+  - id: rastro.js.meta_pixel
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: meta_pixel
+      rastro_message: arg
+    pattern: fbq(..., $ARG, ...)
+
+  - id: rastro.js.data_layer
+    languages: [javascript, typescript]
+    severity: INFO
+    message: '$ARG'
+    metadata:
+      rastro_category: pii_to_third_party
+      sink: data_layer
+      rastro_message: arg
+    pattern: dataLayer.push(..., $ARG, ...)
