@@ -8,7 +8,17 @@ rules:
       sink: console
       rastro_message: arg
     patterns:
-      - pattern: console.$LEVEL(..., $ARG, ...)
+      - pattern-either:
+          - pattern: console.$LEVEL(..., $ARG, ...)
+          - pattern: console?.$LEVEL(..., $ARG, ...)
+          - pattern: window.console.$LEVEL(..., $ARG, ...)
+          - pattern: window.console?.$LEVEL(..., $ARG, ...)
+          - pattern: window?.console.$LEVEL(..., $ARG, ...)
+          - pattern: window?.console?.$LEVEL(..., $ARG, ...)
+          - pattern: globalThis.console.$LEVEL(..., $ARG, ...)
+          - pattern: globalThis.console?.$LEVEL(..., $ARG, ...)
+          - pattern: globalThis?.console.$LEVEL(..., $ARG, ...)
+          - pattern: globalThis?.console?.$LEVEL(..., $ARG, ...)
       - metavariable-regex:
           metavariable: $LEVEL
           regex: '^(log|info|warn|error|debug|trace)$'
@@ -22,11 +32,22 @@ rules:
       sink: logging
       rastro_message: arg
     patterns:
-      - pattern: $L.$LEVEL(..., $ARG, ...)
+      - pattern-either:
+          - pattern: $L.$LEVEL(..., $ARG, ...)
+          - pattern: $L?.$LEVEL(..., $ARG, ...)
       - metavariable-regex:
           metavariable: $LEVEL
           regex: '^(debug|info|warn|error|fatal|trace)$'
       - pattern-not: console.$LEVEL(...)
+      - pattern-not: console?.$LEVEL(...)
+      - pattern-not: window.console.$LEVEL(...)
+      - pattern-not: window.console?.$LEVEL(...)
+      - pattern-not: window?.console.$LEVEL(...)
+      - pattern-not: window?.console?.$LEVEL(...)
+      - pattern-not: globalThis.console.$LEVEL(...)
+      - pattern-not: globalThis.console?.$LEVEL(...)
+      - pattern-not: globalThis?.console.$LEVEL(...)
+      - pattern-not: globalThis?.console?.$LEVEL(...)
 
   - id: rastro.js.segment
     languages: [javascript, typescript]
@@ -38,8 +59,35 @@ rules:
       rastro_message: arg
     pattern-either:
       - pattern: analytics.track(..., $ARG, ...)
+      - pattern: analytics?.track(..., $ARG, ...)
+      - pattern: window.analytics.track(..., $ARG, ...)
+      - pattern: window.analytics?.track(..., $ARG, ...)
+      - pattern: window?.analytics.track(..., $ARG, ...)
+      - pattern: window?.analytics?.track(..., $ARG, ...)
+      - pattern: globalThis.analytics.track(..., $ARG, ...)
+      - pattern: globalThis.analytics?.track(..., $ARG, ...)
+      - pattern: globalThis?.analytics.track(..., $ARG, ...)
+      - pattern: globalThis?.analytics?.track(..., $ARG, ...)
       - pattern: analytics.identify(..., $ARG, ...)
+      - pattern: analytics?.identify(..., $ARG, ...)
+      - pattern: window.analytics.identify(..., $ARG, ...)
+      - pattern: window.analytics?.identify(..., $ARG, ...)
+      - pattern: window?.analytics.identify(..., $ARG, ...)
+      - pattern: window?.analytics?.identify(..., $ARG, ...)
+      - pattern: globalThis.analytics.identify(..., $ARG, ...)
+      - pattern: globalThis.analytics?.identify(..., $ARG, ...)
+      - pattern: globalThis?.analytics.identify(..., $ARG, ...)
+      - pattern: globalThis?.analytics?.identify(..., $ARG, ...)
       - pattern: analytics.page(..., $ARG, ...)
+      - pattern: analytics?.page(..., $ARG, ...)
+      - pattern: window.analytics.page(..., $ARG, ...)
+      - pattern: window.analytics?.page(..., $ARG, ...)
+      - pattern: window?.analytics.page(..., $ARG, ...)
+      - pattern: window?.analytics?.page(..., $ARG, ...)
+      - pattern: globalThis.analytics.page(..., $ARG, ...)
+      - pattern: globalThis.analytics?.page(..., $ARG, ...)
+      - pattern: globalThis?.analytics.page(..., $ARG, ...)
+      - pattern: globalThis?.analytics?.page(..., $ARG, ...)
 
   - id: rastro.js.mixpanel
     languages: [javascript, typescript]
@@ -51,8 +99,45 @@ rules:
       rastro_message: arg
     pattern-either:
       - pattern: mixpanel.track(..., $ARG, ...)
+      - pattern: mixpanel?.track(..., $ARG, ...)
+      - pattern: window.mixpanel.track(..., $ARG, ...)
+      - pattern: window.mixpanel?.track(..., $ARG, ...)
+      - pattern: window?.mixpanel.track(..., $ARG, ...)
+      - pattern: window?.mixpanel?.track(..., $ARG, ...)
+      - pattern: globalThis.mixpanel.track(..., $ARG, ...)
+      - pattern: globalThis.mixpanel?.track(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel.track(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel?.track(..., $ARG, ...)
       - pattern: mixpanel.identify(..., $ARG, ...)
+      - pattern: mixpanel?.identify(..., $ARG, ...)
+      - pattern: window.mixpanel.identify(..., $ARG, ...)
+      - pattern: window.mixpanel?.identify(..., $ARG, ...)
+      - pattern: window?.mixpanel.identify(..., $ARG, ...)
+      - pattern: window?.mixpanel?.identify(..., $ARG, ...)
+      - pattern: globalThis.mixpanel.identify(..., $ARG, ...)
+      - pattern: globalThis.mixpanel?.identify(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel.identify(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel?.identify(..., $ARG, ...)
       - pattern: mixpanel.people.set(..., $ARG, ...)
+      - pattern: mixpanel.people?.set(..., $ARG, ...)
+      - pattern: mixpanel?.people.set(..., $ARG, ...)
+      - pattern: mixpanel?.people?.set(..., $ARG, ...)
+      - pattern: window.mixpanel.people.set(..., $ARG, ...)
+      - pattern: window.mixpanel.people?.set(..., $ARG, ...)
+      - pattern: window.mixpanel?.people.set(..., $ARG, ...)
+      - pattern: window.mixpanel?.people?.set(..., $ARG, ...)
+      - pattern: window?.mixpanel.people.set(..., $ARG, ...)
+      - pattern: window?.mixpanel.people?.set(..., $ARG, ...)
+      - pattern: window?.mixpanel?.people.set(..., $ARG, ...)
+      - pattern: window?.mixpanel?.people?.set(..., $ARG, ...)
+      - pattern: globalThis.mixpanel.people.set(..., $ARG, ...)
+      - pattern: globalThis.mixpanel.people?.set(..., $ARG, ...)
+      - pattern: globalThis.mixpanel?.people.set(..., $ARG, ...)
+      - pattern: globalThis.mixpanel?.people?.set(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel.people.set(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel.people?.set(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel?.people.set(..., $ARG, ...)
+      - pattern: globalThis?.mixpanel?.people?.set(..., $ARG, ...)
 
   - id: rastro.js.posthog
     languages: [javascript, typescript]
@@ -64,7 +149,25 @@ rules:
       rastro_message: arg
     pattern-either:
       - pattern: posthog.capture(..., $ARG, ...)
+      - pattern: posthog?.capture(..., $ARG, ...)
+      - pattern: window.posthog.capture(..., $ARG, ...)
+      - pattern: window.posthog?.capture(..., $ARG, ...)
+      - pattern: window?.posthog.capture(..., $ARG, ...)
+      - pattern: window?.posthog?.capture(..., $ARG, ...)
+      - pattern: globalThis.posthog.capture(..., $ARG, ...)
+      - pattern: globalThis.posthog?.capture(..., $ARG, ...)
+      - pattern: globalThis?.posthog.capture(..., $ARG, ...)
+      - pattern: globalThis?.posthog?.capture(..., $ARG, ...)
       - pattern: posthog.identify(..., $ARG, ...)
+      - pattern: posthog?.identify(..., $ARG, ...)
+      - pattern: window.posthog.identify(..., $ARG, ...)
+      - pattern: window.posthog?.identify(..., $ARG, ...)
+      - pattern: window?.posthog.identify(..., $ARG, ...)
+      - pattern: window?.posthog?.identify(..., $ARG, ...)
+      - pattern: globalThis.posthog.identify(..., $ARG, ...)
+      - pattern: globalThis.posthog?.identify(..., $ARG, ...)
+      - pattern: globalThis?.posthog.identify(..., $ARG, ...)
+      - pattern: globalThis?.posthog?.identify(..., $ARG, ...)
 
   - id: rastro.js.sentry
     languages: [javascript, typescript]
@@ -76,9 +179,45 @@ rules:
       rastro_message: arg
     pattern-either:
       - pattern: Sentry.setUser(..., $ARG, ...)
+      - pattern: Sentry?.setUser(..., $ARG, ...)
+      - pattern: window.Sentry.setUser(..., $ARG, ...)
+      - pattern: window.Sentry?.setUser(..., $ARG, ...)
+      - pattern: window?.Sentry.setUser(..., $ARG, ...)
+      - pattern: window?.Sentry?.setUser(..., $ARG, ...)
+      - pattern: globalThis.Sentry.setUser(..., $ARG, ...)
+      - pattern: globalThis.Sentry?.setUser(..., $ARG, ...)
+      - pattern: globalThis?.Sentry.setUser(..., $ARG, ...)
+      - pattern: globalThis?.Sentry?.setUser(..., $ARG, ...)
       - pattern: Sentry.setContext(..., $ARG, ...)
+      - pattern: Sentry?.setContext(..., $ARG, ...)
+      - pattern: window.Sentry.setContext(..., $ARG, ...)
+      - pattern: window.Sentry?.setContext(..., $ARG, ...)
+      - pattern: window?.Sentry.setContext(..., $ARG, ...)
+      - pattern: window?.Sentry?.setContext(..., $ARG, ...)
+      - pattern: globalThis.Sentry.setContext(..., $ARG, ...)
+      - pattern: globalThis.Sentry?.setContext(..., $ARG, ...)
+      - pattern: globalThis?.Sentry.setContext(..., $ARG, ...)
+      - pattern: globalThis?.Sentry?.setContext(..., $ARG, ...)
       - pattern: Sentry.setExtra(..., $ARG, ...)
+      - pattern: Sentry?.setExtra(..., $ARG, ...)
+      - pattern: window.Sentry.setExtra(..., $ARG, ...)
+      - pattern: window.Sentry?.setExtra(..., $ARG, ...)
+      - pattern: window?.Sentry.setExtra(..., $ARG, ...)
+      - pattern: window?.Sentry?.setExtra(..., $ARG, ...)
+      - pattern: globalThis.Sentry.setExtra(..., $ARG, ...)
+      - pattern: globalThis.Sentry?.setExtra(..., $ARG, ...)
+      - pattern: globalThis?.Sentry.setExtra(..., $ARG, ...)
+      - pattern: globalThis?.Sentry?.setExtra(..., $ARG, ...)
       - pattern: Sentry.captureMessage(..., $ARG, ...)
+      - pattern: Sentry?.captureMessage(..., $ARG, ...)
+      - pattern: window.Sentry.captureMessage(..., $ARG, ...)
+      - pattern: window.Sentry?.captureMessage(..., $ARG, ...)
+      - pattern: window?.Sentry.captureMessage(..., $ARG, ...)
+      - pattern: window?.Sentry?.captureMessage(..., $ARG, ...)
+      - pattern: globalThis.Sentry.captureMessage(..., $ARG, ...)
+      - pattern: globalThis.Sentry?.captureMessage(..., $ARG, ...)
+      - pattern: globalThis?.Sentry.captureMessage(..., $ARG, ...)
+      - pattern: globalThis?.Sentry?.captureMessage(..., $ARG, ...)
 
   - id: rastro.js.amplitude
     languages: [javascript, typescript]
@@ -90,7 +229,25 @@ rules:
       rastro_message: arg
     pattern-either:
       - pattern: amplitude.track(..., $ARG, ...)
+      - pattern: amplitude?.track(..., $ARG, ...)
+      - pattern: window.amplitude.track(..., $ARG, ...)
+      - pattern: window.amplitude?.track(..., $ARG, ...)
+      - pattern: window?.amplitude.track(..., $ARG, ...)
+      - pattern: window?.amplitude?.track(..., $ARG, ...)
+      - pattern: globalThis.amplitude.track(..., $ARG, ...)
+      - pattern: globalThis.amplitude?.track(..., $ARG, ...)
+      - pattern: globalThis?.amplitude.track(..., $ARG, ...)
+      - pattern: globalThis?.amplitude?.track(..., $ARG, ...)
       - pattern: amplitude.setUserId(..., $ARG, ...)
+      - pattern: amplitude?.setUserId(..., $ARG, ...)
+      - pattern: window.amplitude.setUserId(..., $ARG, ...)
+      - pattern: window.amplitude?.setUserId(..., $ARG, ...)
+      - pattern: window?.amplitude.setUserId(..., $ARG, ...)
+      - pattern: window?.amplitude?.setUserId(..., $ARG, ...)
+      - pattern: globalThis.amplitude.setUserId(..., $ARG, ...)
+      - pattern: globalThis.amplitude?.setUserId(..., $ARG, ...)
+      - pattern: globalThis?.amplitude.setUserId(..., $ARG, ...)
+      - pattern: globalThis?.amplitude?.setUserId(..., $ARG, ...)
 
   - id: rastro.js.gtag
     languages: [javascript, typescript]
@@ -100,7 +257,12 @@ rules:
       rastro_category: pii_to_third_party
       sink: gtag
       rastro_message: arg
-    pattern: gtag(..., $ARG, ...)
+    pattern-either:
+      - pattern: gtag(..., $ARG, ...)
+      - pattern: window.gtag(..., $ARG, ...)
+      - pattern: window?.gtag(..., $ARG, ...)
+      - pattern: globalThis.gtag(..., $ARG, ...)
+      - pattern: globalThis?.gtag(..., $ARG, ...)
 
   - id: rastro.js.meta_pixel
     languages: [javascript, typescript]
@@ -110,7 +272,12 @@ rules:
       rastro_category: pii_to_third_party
       sink: meta_pixel
       rastro_message: arg
-    pattern: fbq(..., $ARG, ...)
+    pattern-either:
+      - pattern: fbq(..., $ARG, ...)
+      - pattern: window.fbq(..., $ARG, ...)
+      - pattern: window?.fbq(..., $ARG, ...)
+      - pattern: globalThis.fbq(..., $ARG, ...)
+      - pattern: globalThis?.fbq(..., $ARG, ...)
 
   - id: rastro.js.data_layer
     languages: [javascript, typescript]
@@ -120,4 +287,14 @@ rules:
       rastro_category: pii_to_third_party
       sink: data_layer
       rastro_message: arg
-    pattern: dataLayer.push(..., $ARG, ...)
+    pattern-either:
+      - pattern: dataLayer.push(..., $ARG, ...)
+      - pattern: dataLayer?.push(..., $ARG, ...)
+      - pattern: window.dataLayer.push(..., $ARG, ...)
+      - pattern: window.dataLayer?.push(..., $ARG, ...)
+      - pattern: window?.dataLayer.push(..., $ARG, ...)
+      - pattern: window?.dataLayer?.push(..., $ARG, ...)
+      - pattern: globalThis.dataLayer.push(..., $ARG, ...)
+      - pattern: globalThis.dataLayer?.push(..., $ARG, ...)
+      - pattern: globalThis?.dataLayer.push(..., $ARG, ...)
+      - pattern: globalThis?.dataLayer?.push(..., $ARG, ...)

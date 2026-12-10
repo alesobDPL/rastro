@@ -103,7 +103,18 @@ def test_rules_declare_exclusions_for_overlapping_receivers(rules_config):
         expected_exclusions = {"analytics.$METHOD(...)", "posthog.$METHOD(...)"}
     else:
         rule_id = "rastro.js.logger"
-        expected_exclusions = {"console.$LEVEL(...)"}
+        expected_exclusions = {
+            "console.$LEVEL(...)",
+            "console?.$LEVEL(...)",
+            "window.console.$LEVEL(...)",
+            "window.console?.$LEVEL(...)",
+            "window?.console.$LEVEL(...)",
+            "window?.console?.$LEVEL(...)",
+            "globalThis.console.$LEVEL(...)",
+            "globalThis.console?.$LEVEL(...)",
+            "globalThis?.console.$LEVEL(...)",
+            "globalThis?.console?.$LEVEL(...)",
+        }
     rule = next(rule for rule in rules if rule["id"] == rule_id)
 
     assert {part["pattern-not"] for part in rule["patterns"] if "pattern-not" in part} == (
