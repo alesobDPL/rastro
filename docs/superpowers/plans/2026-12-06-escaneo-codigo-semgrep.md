@@ -997,6 +997,12 @@ Después del lote 3:
 
 ### Tarea T14 · `rastro report` con `CodeScan` y `--code` (Codex)
 
+> **Ajustes del 2026-12-10** (decididos por Claude dentro de la aprobación de F5; mandan sobre el texto que sigue):
+> - **No** se reemplaza el bloque de estilos de `report.html.j2` por el `include`: la prueba existente `test_shared_styles_are_literal` lee ese bloque y las pruebas existentes no cambian.
+> - La corrección visual de la tabla de código (palabras partidas) va en un parcial nuevo, `templates/_code_styles.html.j2`, incluido en `<head>` por `report.html.j2` (solo con código) y por `code_report.html.j2` (una línea).
+> - Se agrega la prueba `tests/unit/report/test_report_with_code.py`.
+> - Con `--code`, `-o` no puede ser el mismo archivo que el del escaneo de código: sale con código 2, como ya pasa con el escaneo principal.
+
 **Lecturas del encargo:**
 - spec §7.8;
 - `src/rastro/report/command.py`, `html.py`, `markdown.py` y `templates/report.html.j2`;
