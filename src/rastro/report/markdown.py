@@ -6,6 +6,7 @@ from dataclasses import fields
 
 import yaml
 
+from rastro.report.code_view import CodeReportView
 from rastro.report.view import ReportView, Risk, label
 
 _BIDI_CONTROLS = (
@@ -45,7 +46,7 @@ def _yaml_block(fragment: str) -> str:
     return f"{fence}yaml\n{fragment.rstrip(chr(10))}\n{fence}"
 
 
-def render_markdown(view: ReportView) -> str:
+def render_markdown(view: ReportView, code: CodeReportView | None = None) -> str:
     header = view.header
     sections = [
         f"# Reporte de {_escape(header.database)}",
@@ -119,6 +120,11 @@ def render_markdown(view: ReportView) -> str:
                 ("Columna", "Categoría", "Subcategoría", "Confianza", "Detector", "Regla"),
                 findings,
             ))
+
+    if code is not None:
+        from rastro.report.code_markdown import render_code_section_markdown
+
+        sections.append(render_code_section_markdown(code).rstrip("\n"))
 
     sections.extend([
         "## Revisar",

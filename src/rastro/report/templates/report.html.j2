@@ -187,7 +187,8 @@
       h1, h2, h3, h4 { break-after: avoid; }
       tr, .card, .recommendation { break-inside: avoid; }
     }
-  </style>
+  </style>{% if code_view is not none %}
+  {% include "_code_styles.html.j2" %}{% endif %}
 </head>
 <body>
   {% set header = view.header %}
@@ -207,7 +208,12 @@
   </header>
   <div class="layout">
   <nav class="toc" aria-label="Índice">
-    {% for entry in view.toc %}{{ chip(entry) }}{% endfor %}
+    {% for entry in view.toc -%}
+      {{ chip(entry) }}
+      {%- if code_view is not none and entry.href == "#inventario" %}
+        {{ chip({"href": "#codigo", "text": "Código (" ~ (code_view.rows | length) ~ ")"}) }}
+      {%- endif %}
+    {%- endfor %}
   </nav>
   <main>
     <section id="resumen">
@@ -409,7 +415,9 @@
         {% endfor %}
       </div>
       {% endfor %}
-    </section>
+    </section>{% if code_view is not none %}
+
+    {% include "_code_section.html.j2" %}{% endif %}
 
     <details class="fold" id="revisar"{% if view.review_open %} open{% endif %}>
       <summary><h2>Revisar</h2> <span class="count">({{ view.review_count }})</span></summary>
