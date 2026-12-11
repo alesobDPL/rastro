@@ -27,9 +27,16 @@ def build(*matches, output=None):
     return build_code_scan(
         root_name="app", inventory=None, excluded=[], semgrep_version="1.188.0",
         rules_sha256="a" * 64, started_at=now, finished_at=now,
-        output=output or SemgrepOutput(2, FilesWithErrors(parse=1, timeout=0, other=0),
-                                       list(matches)),
+        output=output or SemgrepOutput(
+            2, FilesWithErrors(parse=1, timeout=0, other=0), list(matches), files_too_large=0,
+        ),
     )
+
+
+def test_build_includes_files_skipped_by_size():
+    output = SemgrepOutput(2, FilesWithErrors(parse=0, timeout=0, other=0), [], files_too_large=3)
+
+    assert build(output=output).summary.files_skipped.too_large == 3
 
 
 def test_log_finding():

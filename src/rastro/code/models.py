@@ -84,6 +84,10 @@ class FilesWithErrors(_CodeContract):
     other: _NonNegativeInt
 
 
+class FilesSkipped(_CodeContract):
+    too_large: _NonNegativeInt
+
+
 class ByCategory(_CodeContract):
     pii_in_logs: _NonNegativeInt
     pii_to_third_party: _NonNegativeInt
@@ -92,6 +96,7 @@ class ByCategory(_CodeContract):
 class CodeSummary(_CodeContract):
     files_scanned: _NonNegativeInt
     files_with_errors: FilesWithErrors
+    files_skipped: FilesSkipped
     findings: _NonNegativeInt
     by_category: ByCategory
     sensitive_findings: _NonNegativeInt

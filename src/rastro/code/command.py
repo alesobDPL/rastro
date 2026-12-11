@@ -105,3 +105,6 @@ def scan_code(
         f"{summary.findings} hallazgos.",
         err=True,
     )
+    too_large = summary.files_skipped.too_large
+    if too_large > 0:
+        typer.echo(f"Omitidos {too_large} archivos por superar 1 MB: no se analizaron.", err=True)

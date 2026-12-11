@@ -18,6 +18,7 @@ from rastro.code.models import (
     CodeSettings,
     CodeSource,
     CodeSummary,
+    FilesSkipped,
     InventoryRef,
     Language,
     MatchedAs,
@@ -102,6 +103,7 @@ def build_code_scan(
         ),
         summary=CodeSummary(
             files_scanned=output.files_scanned, files_with_errors=output.errors,
+            files_skipped=FilesSkipped(too_large=output.files_too_large),
             findings=len(findings),
             by_category=ByCategory(
                 pii_in_logs=counts[CodeFindingKind.PII_IN_LOGS],

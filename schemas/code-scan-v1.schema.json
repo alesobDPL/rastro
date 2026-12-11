@@ -205,6 +205,9 @@
         "files_with_errors": {
           "$ref": "#/$defs/FilesWithErrors"
         },
+        "files_skipped": {
+          "$ref": "#/$defs/FilesSkipped"
+        },
         "findings": {
           "minimum": 0,
           "title": "Findings",
@@ -227,12 +230,28 @@
       "required": [
         "files_scanned",
         "files_with_errors",
+        "files_skipped",
         "findings",
         "by_category",
         "sensitive_findings",
         "nosemgrep_ignored"
       ],
       "title": "CodeSummary",
+      "type": "object"
+    },
+    "FilesSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "too_large": {
+          "minimum": 0,
+          "title": "Too Large",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "too_large"
+      ],
+      "title": "FilesSkipped",
       "type": "object"
     },
     "FilesWithErrors": {

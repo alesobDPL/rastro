@@ -31,6 +31,7 @@ def make_scan(*locations):
         ),
         summary=dict(
             files_scanned=2, files_with_errors=dict(parse=0, timeout=0, other=0),
+            files_skipped=dict(too_large=0),
             findings=len(findings), nosemgrep_ignored=0,
             by_category={kind: sum(item["kind"] == kind for item in findings)
                          for kind in (LOG, THIRD)},
