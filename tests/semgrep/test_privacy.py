@@ -1,6 +1,7 @@
 import csv
 import html
 import io
+import json
 import re
 import sys
 from pathlib import Path
@@ -10,8 +11,9 @@ import pytest
 from rastro.report.code_csv import render_code_csv
 from rastro.report.code_html import render_code_html
 from rastro.report.code_markdown import render_code_markdown
-from rastro.report.code_view import build_code_view
-from rastro.report.markdown import _escape
+from rastro.report.code_view import FINDING_HEADERS, _visible_text, build_code_view
+from rastro.report.csv_report import _safe_cell
+from rastro.report.markdown import _escape, _table
 from tests.semgrep.test_scan_code_e2e import (
     CODE_SAMPLE,
     parse_code_scan,
@@ -32,6 +34,19 @@ STRING_LITERAL = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\])*)\1""")
 SOURCE_SUFFIXES = {".py", ".js", ".ts", ".tsx"}
 CANARY = "CANARIO-7f3a"
 RUT_VARIANTS = ("12.345.678-5", "12345678-5", "123456785")
+JSON_STRING = r'"(?:\\.|[^"\\])*"'
+CSV_FIELD = r'(?:"(?:[^"]|"")*"|[^",\r\n]*)'
+MARKDOWN_FINDINGS_HEADER = _table(FINDING_HEADERS, ()) + "\n"
+PATH_FIELDS = {
+    "json": re.compile(rf'^[ \t]*"path":\s*({JSON_STRING})', re.MULTILINE),
+    "html": re.compile(r'<th scope="row" data-label="Ruta"[^>]*>([^<]*)</th>'),
+    "markdown": re.compile(r"^\| ((?:\\.|[^|\\\n])*) \|", re.MULTILINE),
+    "csv": re.compile(rf"^({CSV_FIELD})(?=,)", re.MULTILINE),
+}
+NAME_FIELDS = {
+    "json": re.compile(r'^[ \t]*"names":\s*\[([^\]]*)\]', re.MULTILINE),
+    "csv": re.compile(rf"^(?:{CSV_FIELD},){{10}}([^,\r\n]*)(?=,)", re.MULTILINE),
+}
 
 
 def extract_literals(line):
@@ -43,15 +58,91 @@ def appears_in(needle, outputs):
     return any(form in output for output in outputs for form in forms)
 
 
-def find_leaks(relative_path, source, outputs, *, allowed_literals=frozenset(), control=()):
+def finding_spans(kind, output, paths, names):
+    spans = []
+    visible_paths = {_visible_text(path) for path in paths}
+    table_start, table_end = 0, len(output)
+    if kind == "markdown":
+        _, header, table = output.partition(MARKDOWN_FINDINGS_HEADER)
+        if not header:
+            return spans
+        table_start = len(output) - len(table)
+        table_end = table_start + len(table.split("\n\n", 1)[0])
+        markdown_paths = {_escape(path) for path in visible_paths}
+    # Las comillas de los campos y el apóstrofo de protección del CSV no son parte de la ruta.
+    for field in PATH_FIELDS[kind].finditer(output, table_start, table_end):
+        value = field[1]
+        start, end = field.span(1)
+        if kind == "json":
+            if json.loads(value) in paths:
+                spans.append((start + 1, end - 1))
+        elif kind == "html":
+            if html.unescape(value) in visible_paths:
+                spans.append((start, end))
+        elif kind == "markdown":
+            if value in markdown_paths:
+                spans.append((start, end))
+        else:
+            if value.startswith('"'):
+                value = value[1:-1].replace('""', '"')
+                start += 1
+                end -= 1
+            path = value[1:] if value.startswith("'") else value
+            if path in visible_paths and _safe_cell(path) == value:
+                spans.append((start + len(value) - len(path), end))
+            elif value in visible_paths and _safe_cell(value) == value:
+                spans.append((start, end))
+
+    if kind in NAME_FIELDS:
+        name_token = JSON_STRING if kind == "json" else r"[^;]+"
+        for field in NAME_FIELDS[kind].finditer(output):
+            for token in re.finditer(name_token, field[1]):
+                start, end = token.span()
+                name = token[0]
+                if kind == "json":
+                    name = json.loads(name)
+                    start += 1
+                    end -= 1
+                if name in names:
+                    offset = field.start(1)
+                    spans.append((offset + start, offset + end))
+    return spans
+
+
+def literal_leaks(literal, outputs, allowed_spans):
+    escaped_html = html.escape(literal)
+    forms = {literal, escaped_html, _escape(literal)}
+    encoded = {
+        "html": {escaped_html.replace("&#x27;", "&#39;").replace("&quot;", "&#34;")},
+        "json": {
+            json.dumps(literal, ensure_ascii=ascii_only)[1:-1] for ascii_only in (False, True)
+        },
+        "csv": {literal.replace('"', '""')},
+    }
+    for kind, output in outputs.items():
+        spans = allowed_spans.get(kind, ())
+        for form in forms.union(encoded.get(kind, ())):
+            start = output.find(form)
+            while start != -1:
+                end = start + len(form)
+                if not any(left <= start and end <= right for left, right in spans):
+                    return True
+                start = output.find(form, start + 1)
+    return False
+
+
+def find_leaks(relative_path, source, outputs, *, paths=(), names=(), control=()):
+    allowed_spans = {
+        kind: finding_spans(kind, output, paths, names)
+        for kind, output in outputs.items()
+        if kind in PATH_FIELDS
+    }
     locations = []
     for number, line in enumerate(source.splitlines(), start=1):
         line = line.strip()
-        line_leaked = len(line) >= 12 and appears_in(line, outputs)
+        line_leaked = len(line) >= 12 and appears_in(line, outputs.values())
         literal_leaked = any(
-            literal not in allowed_literals
-            and not appears_in(literal, control)
-            and appears_in(literal, outputs)
+            not appears_in(literal, control) and literal_leaks(literal, outputs, allowed_spans)
             for literal in extract_literals(line)
         )
         if line_leaked or literal_leaked:
@@ -166,16 +257,18 @@ def test_scan_code_sample_privacy(sample_privacy_scan):
     code, stdout, stderr = sample_privacy_scan
     require_success(code)
     scan = parse_code_scan(stdout)
-    outputs = (stdout, stderr, *report_texts(scan))
+    html_report, markdown_report, csv_report = report_texts(scan)
+    outputs = {
+        "json": stdout, "stderr": stderr, "html": html_report,
+        "markdown": markdown_report, "csv": csv_report,
+    }
     control = control_corpus(scan)
 
     files = sorted(
         path.relative_to(CODE_SAMPLE) for path in CODE_SAMPLE.rglob("*") if path.is_file()
     )
-    allowed = {name for finding in scan.findings for name in finding.names}
-    for relative_path in files:
-        for segment in relative_path.parts:
-            allowed.update((segment, Path(segment).stem))
+    paths = {finding.path for finding in scan.findings}
+    names = {name for finding in scan.findings for name in finding.names}
 
     locations = []
     for relative_path in files:
@@ -185,9 +278,14 @@ def test_scan_code_sample_privacy(sample_privacy_scan):
             source = (CODE_SAMPLE / relative_path).read_text(encoding="utf-8")
         except (OSError, UnicodeError):
             pytest.fail(f"No se pudo leer {relative_path.as_posix()}.", pytrace=False)
-        locations.extend(find_leaks(
-            relative_path.as_posix(), source, outputs, allowed_literals=allowed, control=control,
-        ))
+        try:
+            locations.extend(find_leaks(
+                relative_path.as_posix(), source, outputs,
+                paths=paths, names=names, control=control,
+            ))
+        except (ValueError, RecursionError):
+            pytest.fail(f"No se pudieron revisar las salidas de {relative_path.as_posix()}.",
+                        pytrace=False)
     if locations:
         pytest.fail(
             f"Total de líneas con fugas: {len(locations)}. {', '.join(locations)}",
@@ -204,7 +302,7 @@ def test_find_leaks_reports_only_location():
     leaked_line = "texto sintético visible"
     source = f"primera\nsegunda\n  {leaked_line}  \n"
 
-    locations = find_leaks("f.py", source, (f"Salida: {leaked_line}",))
+    locations = find_leaks("f.py", source, {"stderr": f"Salida: {leaked_line}"})
 
     assert locations == ["f.py:3"]
     assert leaked_line not in repr(locations)
@@ -212,4 +310,47 @@ def test_find_leaks_reports_only_location():
 
 def test_find_leaks_detects_html_escape():
     needle = "<etiqueta 'ejemplo'>"
-    assert find_leaks("f.py", needle, (html.escape(needle),)) == ["f.py:1"]
+    assert find_leaks("f.py", needle, {"html": html.escape(needle)}) == ["f.py:1"]
+
+
+@pytest.mark.parametrize("outside_path", [False, True])
+def test_find_leaks_checks_each_path_occurrence(outside_path):
+    literal = "ficha"
+    path = 'app/ficha_"cliente".py'
+    output = MARKDOWN_FINDINGS_HEADER + f"| {_escape(path)} | 1 |\n"
+    if outside_path:
+        output += f"\n{literal}"
+    outputs = {
+        "markdown": output,
+        "json": json.dumps({"findings": [{"path": path}]}, indent=2),
+        "csv": (
+            '"app/ficha_""cliente"".py",'
+            '1,1,pii_in_logs,logging,python,contact,false,0.9,name,,logs\n'
+        ),
+    }
+    locations = find_leaks("f.py", f'"{literal}"', outputs, paths=(path,))
+
+    assert locations == (["f.py:1"] if outside_path else [])
+    assert literal not in repr(locations)
+
+
+def test_find_leaks_allows_escaped_html_path():
+    literal = "ficha&cliente"
+    path = f"app/{literal}.py"
+    output = (
+        '<th scope="row" data-label="Ruta" class="column literal">'
+        f"{html.escape(path)}</th>"
+    )
+    locations = find_leaks("f.py", f'"{literal}"', {"html": output}, paths=(path,))
+
+    assert locations == []
+    assert literal not in repr(locations)
+
+
+def test_find_leaks_detects_literal_extending_beyond_name():
+    literal = "clave;email"
+    output = "app.py,1,1,pii_in_logs,logging,python,contact,false,0.9,name,clave;email,logs\r\n"
+    locations = find_leaks("f.py", f'"{literal}"', {"csv": output}, names=("clave", "email"))
+
+    assert locations == ["f.py:1"]
+    assert literal not in repr(locations)
