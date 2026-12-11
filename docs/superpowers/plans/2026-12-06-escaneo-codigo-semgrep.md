@@ -2,6 +2,8 @@
 
 Estado: **Aprobado** el 2026-12-06. El propietario decidió DN-1 (aislar el estado de Semgrep), DN-2 (leer `$K` si P6 lo exige) y DN-3 (aceptar y documentar las exclusiones por defecto si P11 las confirma), las tres como las recomienda el plan, y autorizó instalar Semgrep 1.188.0 en `.venv`. Las decisiones de margen DP1–DP12 las aprobó Claude según la instrucción del propietario para F5. Redactado como Propuesto el 2026-12-06 por el subagente Opus.
 
+**Enmienda 3 (archivos omitidos por tamaño): Aprobada** el 2026-12-11 (spec §17). En la lista de `build_args` de T11 y en la fila P2, `--quiet` pasa a `--verbose`; el resto de T11 no cambia. El trabajo nuevo es el encargo E62 (lote 5).
+
 **Enmienda 1 (spike): Aprobada** por el propietario el 2026-12-07 (redactada como Propuesta por el subagente Opus el 2026-12-06; los marcadores «(enmienda 1, Propuesta)» de abajo se leen como Aprobados). Aplica la Opción A, aprobada por el propietario el 2026-12-06, a T1, T5, T6, T7, T11 y T15 y a las secciones transversales afectadas. Cada cambio va marcado «(enmienda 1, Propuesta)». El texto que sustituye sigue en el historial de git (commit `a13ed31`). Spec: §15.
 
 - **Objetivo:** `rastro scan-code RUTA` localiza datos personales que llegan a logs y a SDKs de terceros en Python y JavaScript/TypeScript, entrega un `CodeScan` v1 sin código fuente, se mide contra un repo de ejemplo sembrado y aparece en los reportes de F3.

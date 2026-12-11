@@ -8,6 +8,8 @@ Estado: **Aprobado** el 2026-12-06 por el propietario («Sí, aprobar todo»): d
 
 **Enmienda 2 (revisión del lote 1): Aprobada** el 2026-12-08 por Claude, con la instrucción del propietario para F5 (§16). Rige sobre el texto anterior.
 
+**Enmienda 3 (archivos omitidos por tamaño): Aprobada** el 2026-12-11 (§17). El propietario decidió reportar los omitidos y mantener el límite de 1 MB; el contrato sigue en v1 (no se publicó). Rige sobre el texto anterior.
+
 ## 1. Intención
 
 Rastro sabe hoy **qué datos personales guarda una base**. F5 responde la pregunta siguiente de la idea original: **dónde se filtran desde el código**. Busca dos fugas concretas y frecuentes:
@@ -403,3 +405,15 @@ La lista de sumideros es [MARGEN] y no cambia. Cada sumidero de la columna JavaS
 - §16.1 y §16.2 se añaden a **T11** (lote 3), que suma `src/rastro/code/runner.py`, `tests/unit/code/test_runner.py` y `tests/semgrep/test_spike.py` a sus archivos. Ninguna otra tarea del lote 3 los toca.
 - §16.3 entra en **M1**, que ya tiene `rules/*` y `rule_targets/*` en su alcance, como corrección obligatoria antes de medir.
 - El spike permanente (§15.5) suma dos comprobaciones: una regla rota sale con código ≠ 0, y un `.py` binario da un tipo que el runner cuenta como `parse`.
+
+## 17. Enmienda 3 (archivos omitidos por tamaño)
+
+Estado: **Aprobada** el 2026-12-11. Decisión del propietario («La primera»): reportar los archivos que Semgrep omite por tamaño y mantener `--max-target-bytes 1MB`. Redactada como Propuesta por el subagente Opus el mismo día.
+
+Medido en Windows con Semgrep CE 1.188.0: `1MB` son 1 000 000 bytes (uno de 1 000 000 se analiza, uno de 1 000 001 se omite). Con `--quiet`, `paths` solo trae `scanned`; con `--verbose`, `paths.skipped` trae `{path, reason}` (`exceeded_size_limit`, `semgrepignore_patterns_match`, `cli_exclude_flags_match`). Código de salida, `errors` y `results` son idénticos entre ambos.
+
+- **§7.3 (argumentos):** `--verbose` sustituye a `--quiet` en las dos corridas. El stderr de Semgrep se sigue capturando sin leerse ni reenviarse (D7).
+- **§7.7 (contrato):** `summary.files_skipped.too_large`, entero ≥ 0, obligatorio y sin valor por defecto. Es aditivo dentro de `code-scan-v1` (`schema_version` sigue `"1"`), que no se ha publicado. Cuenta, en la corrida B, rutas relativas distintas con `reason == "exceeded_size_limit"`, extensión de un lenguaje soportado y ruta válida según §15.2. Las rutas omitidas no se listan.
+- **§7.2 (consola):** la primera línea de stderr no cambia. Si el conteo es mayor que 0, se agrega una segunda: `Omitidos N archivos por superar 1 MB: no se analizaron.` El código de salida no cambia.
+- **§7.8 (reportes):** el resumen gana la fila «Omitidos por superar 1 MB», siempre visible.
+- Se encarga en E62 (lote 5). README y `docs/arquitectura/escaneo-codigo.md` lo documentan después.
