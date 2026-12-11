@@ -44,8 +44,10 @@ def make_error(kind, path=None):
     return error
 
 
-def make_output(*hits, errors=(), scanned=()):
-    return json.dumps({"results": hits, "errors": errors, "paths": {"scanned": scanned}}).encode()
+def make_output(*hits, errors=(), scanned=(), skipped=()):
+    return json.dumps({
+        "results": hits, "errors": errors, "paths": {"scanned": scanned, "skipped": skipped},
+    }).encode()
 
 
 @pytest.fixture
@@ -82,7 +84,7 @@ def test_build_args(tmp_path, monkeypatch, disable_nosem):
     binary = tmp_path / "semgrep"
     expected = [
         str(binary), "scan", "--config", str(rules_dir.resolve()), "--json", "--metrics=off",
-        "--disable-version-check", "--quiet", "--no-rewrite-rule-ids", "--timeout", "30",
+        "--disable-version-check", "--verbose", "--no-rewrite-rule-ids", "--timeout", "30",
         "--max-target-bytes", "1MB",
     ]
     if disable_nosem:
@@ -127,6 +129,49 @@ def test_rules_sha256(tmp_path):
     assert runner.rules_sha256(tmp_path) == expected
 
 
+def test_count_too_large_counts_distinct_supported_paths_under_root(tmp_path):
+    root = tmp_path / "proyecto"
+    (root / "excl").mkdir(parents=True)
+    for name in ("a.js", "b.TS", "c.txt", "d.py", "excl/large.py", "sin_extension"):
+        (root / name).touch()
+    outside = tmp_path / "outside.js"
+    outside.touch()
+    reason = "exceeded_size_limit"
+    skipped = [
+        {"path": "a.js", "reason": reason},
+        {"path": "b.TS", "reason": reason},
+        {"path": "c.txt", "reason": reason},
+        {"path": "d.py", "reason": "semgrepignore_patterns_match"},
+        {"path": "excl/large.py", "reason": "cli_exclude_flags_match"},
+        {"path": "sin_extension", "reason": reason},
+        {"path": "a.js", "reason": reason},
+        {"path": str(root / "a.js"), "reason": reason},
+        {"path": str(outside), "reason": reason},
+        "no es un objeto",
+        {"path": 42, "reason": reason},
+    ]
+
+    assert runner.count_too_large({"paths": {"skipped": skipped}}, root) == 2
+
+
+@pytest.mark.parametrize("data", [
+    {},
+    {"paths": {"scanned": []}},
+    {"paths": {"skipped": "x"}},
+    {"paths": []},
+])
+def test_count_too_large_handles_missing_or_invalid_paths(data, tmp_path):
+    assert runner.count_too_large(data, tmp_path) == 0
+
+
+def test_parse_output_counts_too_large(tmp_path):
+    raw = make_output(skipped=[
+        {"path": name, "reason": "exceeded_size_limit"} for name in ("a.js", "b.ts")
+    ])
+
+    assert runner.parse_output(raw, tmp_path, extract=Mock()).files_too_large == 2
+
+
 def test_parse_output(sample_output, tmp_path, capsys, caplog):
     token = object()
 
@@ -152,6 +197,7 @@ def test_parse_output(sample_output, tmp_path, capsys, caplog):
                 ("rastro.js.console", Sink.CONSOLE, Language.JAVASCRIPT, "app/b.js", 30),
             ]
         ],
+        files_too_large=0,
     )
     expected_calls = [
         ("$K|cliente.email", "key_arg", Language.PYTHON),
@@ -312,6 +358,7 @@ def test_run_semgrep_two_isolated_runs(tmp_path, monkeypatch, binary):
     monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
     hit_a = make_hit(target, "first")
     hit_b = make_hit(target, "second", 20)
+    skipped = [{"path": "big.py", "reason": "exceeded_size_limit"}]
     calls = []
 
     def run(args, **kwargs):
@@ -330,7 +377,10 @@ def test_run_semgrep_two_isolated_runs(tmp_path, monkeypatch, binary):
             clock[0] += 45
             raw = make_output(hit_a)
         else:
-            raw = make_output(hit_a, hit_b, scanned=[str(target)], errors=[make_error("Timeout")])
+            raw = make_output(
+                hit_a, hit_b, scanned=[str(target)], errors=[make_error("Timeout")],
+                skipped=skipped,
+            )
         return subprocess.CompletedProcess(args, 0, raw, CANARY.encode())
 
     monkeypatch.setattr(runner.subprocess, "run", run)
@@ -344,6 +394,7 @@ def test_run_semgrep_two_isolated_runs(tmp_path, monkeypatch, binary):
     assert [hit.ignored for hit in output.matches] == [False, True]
     assert extract.call_count == 2
     assert output.files_scanned == 1
+    assert output.files_too_large == 1
     assert output.errors == FilesWithErrors(parse=0, timeout=1, other=0)
 
 

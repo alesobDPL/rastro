@@ -11,7 +11,7 @@ def make_code_finding(path, *, sensitive=False):
     )
 
 
-def make_code_scan(*findings):
+def make_code_scan(*findings, too_large=0):
     return CodeScan(
         kind="code", schema_version="1", rastro_version="0.1.0",
         started_at="2026-12-06T12:00:00Z", finished_at="2026-12-06T12:00:01Z",
@@ -22,6 +22,7 @@ def make_code_scan(*findings):
         },
         summary={
             "files_scanned": 5, "files_with_errors": {"parse": 1, "timeout": 0, "other": 0},
+            "files_skipped": {"too_large": too_large},
             "findings": len(findings),
             "by_category": {"pii_in_logs": len(findings), "pii_to_third_party": 0},
             "sensitive_findings": sum(item.sensitive for item in findings),

@@ -3,6 +3,8 @@ import csv
 import io
 from html.parser import HTMLParser
 
+import pytest
+
 from rastro.report.code_csv import render_code_csv
 from rastro.report.code_html import render_code_html
 from rastro.report.code_markdown import render_code_markdown, render_code_section_markdown
@@ -71,6 +73,17 @@ def test_code_report_with_findings():
         "auth.py", "2", "3", "pii_in_logs", "logging", "python", "sensitive;contact",
         "true", "0.8", "name", "email;phone", "redact",
     ]
+
+
+@pytest.mark.parametrize("too_large", [0, 4])
+def test_code_report_includes_files_skipped_by_size(too_large):
+    view = build_code_view(make_code_scan(too_large=too_large))
+    scanned = view.summary.index(("Archivos escaneados", 5))
+    label = "Omitidos por superar 1 MB"
+
+    assert view.summary[scanned + 1] == (label, too_large)
+    assert f"<dt>{label}</dt><dd>{too_large}</dd>" in render_code_html(view)
+    assert f"| {label} | {too_large} |" in render_code_markdown(view)
 
 
 def test_empty_code_report():

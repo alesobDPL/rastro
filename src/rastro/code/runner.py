@@ -95,6 +95,7 @@ class SemgrepOutput:
     files_scanned: int
     errors: FilesWithErrors
     matches: list[RawMatch]
+    files_too_large: int
 
 
 def find_semgrep() -> Path | None:
@@ -111,7 +112,7 @@ def build_args(
 ) -> list[str]:
     args = [
         str(binary), "scan", "--config", str(rules_dir.resolve()), "--json", "--metrics=off",
-        "--disable-version-check", "--quiet", "--no-rewrite-rule-ids", "--timeout", "30",
+        "--disable-version-check", "--verbose", "--no-rewrite-rule-ids", "--timeout", "30",
         "--max-target-bytes", "1MB",
     ]
     if disable_nosem:
@@ -205,6 +206,25 @@ def _relative_path(root: Path, path: str) -> str | None:
         return current.resolve().relative_to(root).as_posix()
     except (OSError, RuntimeError, ValueError):
         return None
+
+
+def count_too_large(data: dict[str, Any], root: Path) -> int:
+    paths = data.get("paths") if isinstance(data, dict) else None
+    skipped = paths.get("skipped") if isinstance(paths, dict) else None
+    if not isinstance(skipped, list):
+        return 0
+
+    relative_paths = set()
+    for entry in skipped:
+        if not isinstance(entry, dict) or entry.get("reason") != "exceeded_size_limit":
+            continue
+        path = entry.get("path")
+        if not isinstance(path, str) or Path(path).suffix.lower() not in _LANGUAGES:
+            continue
+        relative_path = _relative_path(root, path)
+        if relative_path is not None:
+            relative_paths.add(relative_path)
+    return len(relative_paths)
 
 
 def _decode_output(raw: bytes) -> dict[str, Any] | None:
@@ -323,6 +343,7 @@ def parse_output(
         files_scanned=len(scanned) if isinstance(scanned, list) else 0,
         errors=_count_errors(data.get("errors")),
         matches=matches,
+        files_too_large=count_too_large(data, root),
     )
 
 

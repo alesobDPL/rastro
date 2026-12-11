@@ -121,6 +121,7 @@ def build_code_view(scan: CodeScan) -> CodeReportView:
             ),
             ("Sensibles", summary.sensitive_findings),
             ("Archivos escaneados", summary.files_scanned),
+            ("Omitidos por superar 1 MB", summary.files_skipped.too_large),
             ("Archivos con errores", errors.parse + errors.timeout + errors.other),
             ("Errores de análisis", errors.parse),
             ("Tiempos de espera agotados", errors.timeout),

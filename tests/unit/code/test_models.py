@@ -28,6 +28,7 @@ def scan_document():
         "summary": {
             "files_scanned": 0,
             "files_with_errors": {"parse": 0, "timeout": 0, "other": 0},
+            "files_skipped": {"too_large": 0},
             "findings": 0,
             "by_category": {"pii_in_logs": 0, "pii_to_third_party": 0},
             "sensitive_findings": 0,
@@ -185,6 +186,32 @@ def test_scan_rejects_inconsistent_summary(populated_document, field, value):
     populated_document["summary"][field] = value
     with pytest.raises(ValidationError, match=field):
         CodeScan.model_validate(populated_document)
+
+
+def test_scan_requires_files_skipped():
+    document = scan_document()
+    del document["summary"]["files_skipped"]
+
+    with pytest.raises(ValidationError) as exc_info:
+        CodeScan.model_validate(document)
+    error, = exc_info.value.errors()
+    assert error["loc"] == ("summary", "files_skipped")
+    assert error["type"] == "missing"
+
+
+@pytest.mark.parametrize("files_skipped, field, error_type", [
+    ({"too_large": -1}, "too_large", "greater_than_equal"),
+    ({"too_large": 0, "extra": 0}, "extra", "extra_forbidden"),
+])
+def test_scan_rejects_invalid_files_skipped(files_skipped, field, error_type):
+    document = scan_document()
+    document["summary"]["files_skipped"] = files_skipped
+
+    with pytest.raises(ValidationError) as exc_info:
+        CodeScan.model_validate(document)
+    error, = exc_info.value.errors()
+    assert error["loc"] == ("summary", "files_skipped", field)
+    assert error["type"] == error_type
 
 
 def test_scan_rejects_missing_recommendation(populated_document):

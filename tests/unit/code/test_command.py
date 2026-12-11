@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock
@@ -22,7 +23,7 @@ def semgrep(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "find_semgrep", Mock(return_value=tmp_path / "semgrep"))
     monkeypatch.setattr(runner, "semgrep_version", Mock(return_value="1.188.0"))
     run = Mock(return_value=runner.SemgrepOutput(
-        3, FilesWithErrors(parse=2, timeout=1, other=0), [],
+        3, FilesWithErrors(parse=2, timeout=1, other=0), [], files_too_large=0,
     ))
     monkeypatch.setattr(runner, "run_semgrep", run)
     return run
@@ -142,6 +143,9 @@ def test_stdout_and_exclusions(tmp_path, monkeypatch, semgrep):
     result = cli.invoke(app, ["scan-code", ".", "--exclude", "vendor/**", "--exclude", "dist/**"])
     assert result.exit_code == 0
     assert result.stderr == SUMMARY.format(0) + "\n"
+    assert re.fullmatch(
+        r"Escaneados \d+ archivos; \d+ con errores de análisis; \d+ hallazgos\.\n", result.stderr,
+    )
     scan = CodeScan.from_json(result.stdout)
     assert scan.source.root_name == tmp_path.name
     assert scan.settings.excluded == ["vendor/**", "dist/**"]
@@ -149,6 +153,19 @@ def test_stdout_and_exclusions(tmp_path, monkeypatch, semgrep):
         tmp_path.resolve(), tmp_path.resolve(),
         excludes=["vendor/**", "dist/**"], extract=extract_message,
     )
+
+
+def test_stderr_reports_files_skipped_by_size(tmp_path, semgrep):
+    semgrep.return_value.files_too_large = 2
+
+    result = cli.invoke(app, ["scan-code", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert result.stderr.splitlines() == [
+        SUMMARY.format(0),
+        "Omitidos 2 archivos por superar 1 MB: no se analizaron.",
+    ]
+    assert CodeScan.from_json(result.stdout).summary.files_skipped.too_large == 2
 
 
 def test_stdout_is_utf8_with_cp1252_console(tmp_path, semgrep):
