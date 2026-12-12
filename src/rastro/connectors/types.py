@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from rastro.models import Source
 
@@ -20,6 +20,13 @@ class TableInfo:
     name: str
     estimated_rows: int | None
     columns: list[ColumnInfo]
+
+
+@dataclass(frozen=True)
+class CatalogNotice:
+    kind: Literal["schema", "hidden_columns", "unreadable"]
+    schema: str
+    table: str | None = None
 
 
 @dataclass

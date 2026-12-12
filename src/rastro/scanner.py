@@ -5,7 +5,13 @@ from itertools import islice
 
 from rastro import __version__
 from rastro.config import LoadedConfig, apply_marks
-from rastro.connectors.types import ColumnInfo, Connector, TableReadError, TableSample
+from rastro.connectors.types import (
+    CatalogNotice,
+    ColumnInfo,
+    Connector,
+    TableReadError,
+    TableSample,
+)
 from rastro.detection.classify import classify_column
 from rastro.detection.detect import Detection, detect_column
 from rastro.llm.client import LLMClient
@@ -24,6 +30,19 @@ from rastro.models import (
     ValueKind,
 )
 from rastro.risk import assess
+
+_CATALOG_NOTICE_MESSAGES = {
+    "schema": (
+        "Aviso. No se pudo confirmar que la cuenta tenga SELECT sobre todo el esquema {schema}: "
+        "MySQL oculta las tablas y columnas sin permiso, "
+        "así que el inventario puede estar incompleto."
+    ),
+    "hidden_columns": (
+        "Aviso. La cuenta no ve todas las columnas de {schema}.{table}: "
+        "el inventario de esa tabla está incompleto."
+    ),
+    "unreadable": "Aviso. La cuenta no puede leer {schema}.{table}: puede tener columnas ocultas.",
+}
 
 
 @dataclass
@@ -89,6 +108,15 @@ def run_scan(
     started_at = datetime.now(UTC)
     source = connector.source()
     table_infos = connector.list_tables(schemas=request.schemas, exclude=request.exclude_tables)
+    if progress is not None:
+        catalog_notices = getattr(connector, "catalog_notices", None)
+        if callable(catalog_notices):
+            notices = catalog_notices(table_infos)
+            if isinstance(notices, (list, tuple)):
+                for notice in notices:
+                    if isinstance(notice, CatalogNotice):
+                        template = _CATALOG_NOTICE_MESSAGES[notice.kind]
+                        progress(template.format(schema=notice.schema, table=notice.table))
     tables: list[Table] = []
     samples = {}
     for index, info in enumerate(table_infos, start=1):
