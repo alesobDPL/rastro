@@ -265,7 +265,7 @@ rastro report scan.json --code code.json
 
 El comando muestra estos mensajes según el error.
 
-- Para escanear código instala rastro[code]: pip install &quot;rastro[code]&quot;.
+- Para escanear código instala rastro[code]: `pip install "rastro[code]"`.
 - La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro[code].
 - Semgrep no pudo completar el análisis (código N).
 - Semgrep superó el tiempo máximo de 300 s.

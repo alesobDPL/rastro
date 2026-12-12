@@ -1,5 +1,6 @@
 """Comando de escaneo local de código."""
 
+import json
 import os
 import sys
 from datetime import UTC, datetime
@@ -12,7 +13,18 @@ from rastro.code import runner
 from rastro.code.build import build_code_scan
 from rastro.code.classify import Inventory, load_inventory
 from rastro.code.extract import extract_message
-from rastro.report.command import _load_scan
+from rastro.models import Scan
+from rastro.report.command import _INVALID_JSON, _validate_scan
+
+
+def _load_inventory_scan(raw: bytes) -> Scan:
+    from rastro.cli import _exit_with_error
+
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError, UnicodeError):
+        _exit_with_error(_INVALID_JSON, 2)
+    return _validate_scan(data)
 
 
 def scan_code(
@@ -43,12 +55,11 @@ def scan_code(
 
         loaded_inventory: Inventory | None = None
         if inventory is not None:
-            scan = _load_scan(inventory)
             try:
                 raw = inventory.read_bytes()
             except OSError:
                 _exit_with_error("No se pudo leer el archivo de escaneo.", 1)
-            loaded_inventory = load_inventory(scan, raw)
+            loaded_inventory = load_inventory(_load_inventory_scan(raw), raw)
 
         target = root.resolve()
         base = target.parent if target.is_file() else target
@@ -60,7 +71,8 @@ def scan_code(
         excludes = exclude or []
         result = runner.run_semgrep(base, target, excludes=excludes, extract=extract_message)
         code_scan = build_code_scan(
-            root_name=target.name, output=result, inventory=loaded_inventory, excluded=excludes,
+            root_name=target.name or "raiz", output=result, inventory=loaded_inventory,
+            excluded=excludes,
             semgrep_version=version, rules_sha256=rules_hash,
             started_at=started_at, finished_at=datetime.now(UTC),
         )
