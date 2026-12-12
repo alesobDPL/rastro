@@ -1,11 +1,15 @@
+import ctypes
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 import traceback
 from dataclasses import fields
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import Mock
 
 import pytest
@@ -361,29 +365,38 @@ def test_run_semgrep_two_isolated_runs(tmp_path, monkeypatch, binary):
     skipped = [{"path": "big.py", "reason": "exceeded_size_limit"}]
     calls = []
 
-    def run(args, **kwargs):
-        private_dir = Path(kwargs["cwd"])
+    def popen(args, *, cwd, env, stdout, **kwargs):
+        private_dir = Path(cwd)
         assert private_dir.is_dir() and private_dir != root
+        group = (
+            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
+            else {"start_new_session": True}
+        )
         assert kwargs == {
-            "cwd": kwargs["cwd"], "env": runner.build_env(os.environ, private_dir),
-            "capture_output": True, "timeout": runner.GLOBAL_TIMEOUT_S - (clock[0] - start),
-            "shell": False, "check": False,
+            "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL, "shell": False, **group,
         }
+        assert env == runner.build_env(os.environ, private_dir)
         assert args == runner.build_args(
             binary, runner.RULES_DIR, target, ["vendor/**"], disable_nosem=bool(calls),
         )
         calls.append(private_dir)
-        if len(calls) == 1:
-            clock[0] += 45
-            raw = make_output(hit_a)
-        else:
-            raw = make_output(
-                hit_a, hit_b, scanned=[str(target)], errors=[make_error("Timeout")],
-                skipped=skipped,
-            )
-        return subprocess.CompletedProcess(args, 0, raw, CANARY.encode())
 
-    monkeypatch.setattr(runner.subprocess, "run", run)
+        def wait(timeout):
+            assert timeout == runner.GLOBAL_TIMEOUT_S - (clock[0] - start)
+            if len(calls) == 1:
+                clock[0] += 45
+                raw = make_output(hit_a)
+            else:
+                raw = make_output(
+                    hit_a, hit_b, scanned=[str(target)], errors=[make_error("Timeout")],
+                    skipped=skipped,
+                )
+            stdout.write(raw)
+            return 0
+
+        return Mock(wait=wait)
+
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
     extract = Mock(return_value=object())
     output = runner.run_semgrep(
         Path("repo"), Path("repo/a.py"), excludes=["vendor/**"], extract=extract,
@@ -423,12 +436,12 @@ def test_run_semgrep_exit_codes(
         monkeypatch.setenv("TMP", "t" * tmp_length)
     monkeypatch.setattr(runner.sys, "platform", platform)
 
-    def run(args, **kwargs):
-        cwd.append(Path(kwargs["cwd"]))
+    def invoke(args, private_dir, env, timeout):
+        cwd.append(private_dir)
         (cwd[-1] / "private.log").write_text(CANARY)
-        return subprocess.CompletedProcess(args, code, raw, CANARY.encode())
+        return code, raw
 
-    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner, "_invoke", invoke)
     error = ValueError if error_name == "ValueError" else getattr(runner, error_name)
     with pytest.raises(error) as caught:
         runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
@@ -458,46 +471,144 @@ def test_nonzero_with_findings_aborts_either_run(tmp_path, monkeypatch, binary, 
     extract.assert_not_called()
 
 
-def test_run_semgrep_timeout_cleans_up(tmp_path, monkeypatch, binary, capsys, caplog):
-    cwd = []
+@pytest.fixture
+def fake_semgrep(tmp_path):
+    def script(source):
+        path = tmp_path / "fake_semgrep.py"
+        path.write_text(dedent(source), encoding="utf-8")
+        return [sys.executable, str(path)]
 
-    def run(args, **kwargs):
-        cwd.append(Path(kwargs["cwd"]))
-        raise subprocess.TimeoutExpired(args, kwargs["timeout"], CANARY.encode(), CANARY.encode())
+    return script
 
-    monkeypatch.setattr(runner.subprocess, "run", run)
+
+@pytest.mark.parametrize("chunk, repeats, returncode", [
+    (b'{"results": []}', 1, 0), (b"x", 200_000, 7),
+])
+def test_invoke_returns_complete_stdout(tmp_path, fake_semgrep, capfd, chunk, repeats, returncode):
+    args = fake_semgrep(f"""
+        import sys
+
+        sys.stderr.write({CANARY!r})
+        sys.stdout.buffer.write({chunk!r} * {repeats})
+        sys.exit({returncode})
+    """)
+    assert runner._invoke(args, tmp_path, runner.build_env(os.environ, tmp_path), 10) == (
+        returncode, chunk * repeats,
+    )
+    assert CANARY not in capfd.readouterr().err
+
+
+def _pid_is_alive(pid):
+    if sys.platform == "win32":
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: el PID ya no existe.
+                return False
+            raise ctypes.WinError(error)
+        try:
+            status = kernel.WaitForSingleObject(handle, 0)
+            if status == 0xFFFFFFFF:  # WAIT_FAILED
+                raise ctypes.WinError(ctypes.get_last_error())
+            return status == 258  # WAIT_TIMEOUT: el proceso sigue vivo.
+        finally:
+            kernel.CloseHandle(handle)
+
+    try:
+        os.kill(pid, 0)
+        if sys.platform == "linux":
+            # Un proceso zombi ya terminó aunque su padre todavía no lo haya recogido.
+            stat = Path(f"/proc/{pid}/stat").read_bytes()
+            return stat.rsplit(b")", 1)[1].split()[0] != b"Z"
+    except (ProcessLookupError, FileNotFoundError):
+        return False
+    return True
+
+
+def test_invoke_timeout_kills_process_tree(tmp_path, fake_semgrep, capfd):
+    child_script = dedent('''
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(16)"])
+        Path("descendants.pid").write_text(f"{os.getpid()} {grandchild.pid}", encoding="ascii")
+        grandchild.wait()
+    ''')
+    args = fake_semgrep(f"""
+        import subprocess
+        import sys
+
+        child = subprocess.Popen([sys.executable, "-c", {child_script!r}])
+        child.wait()
+    """)
+    # El nieto hereda stdout. Su espera finita limita la duración de la prueba en rojo.
+    started = time.monotonic()
     with pytest.raises(runner.SemgrepTimeout) as caught:
-        runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
+        runner._invoke(args, tmp_path, runner.build_env(os.environ, tmp_path), 2)
+    elapsed = time.monotonic() - started
+    pids = [int(pid) for pid in (tmp_path / "descendants.pid").read_text(encoding="ascii").split()]
+    try:
+        deadline = time.monotonic() + 2
+        while any(map(_pid_is_alive, pids)) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert elapsed < 15
+        assert not any(map(_pid_is_alive, pids))
+    finally:
+        for pid in reversed(pids):
+            if _pid_is_alive(pid):
+                try:
+                    os.kill(pid, signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
     assert_private_exception(caught.value)
-    assert len(cwd) == 1 and not cwd[0].exists()
-    captured = capsys.readouterr()
-    assert CANARY not in captured.out + captured.err + caplog.text
+    captured = capfd.readouterr()
+    assert not captured.out and not captured.err
+
+
+def test_invoke_missing_binary(tmp_path):
+    executable = tmp_path / "missing-semgrep"
+    with pytest.raises(runner.SemgrepNotFound) as caught:
+        runner._invoke([str(executable)], tmp_path, runner.build_env(os.environ, tmp_path), 2)
+    assert_private_exception(caught.value)
+    assert str(executable) not in str(caught.value)
 
 
 def test_run_semgrep_does_not_start_second_run_when_budget_expires(tmp_path, monkeypatch, binary):
     clock = [1]
     monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
 
-    def run(args, **kwargs):
+    def popen(args, *, stdout, **kwargs):
+        stdout.write(make_output())
         clock[0] += runner.GLOBAL_TIMEOUT_S
-        return subprocess.CompletedProcess(args, 0, make_output(), b"")
+        return Mock(wait=Mock(return_value=0))
 
-    mock_run = Mock(side_effect=run)
-    monkeypatch.setattr(runner.subprocess, "run", mock_run)
+    mock_popen = Mock(side_effect=popen)
+    monkeypatch.setattr(runner.subprocess, "Popen", mock_popen)
     with pytest.raises(runner.SemgrepTimeout) as caught:
         runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
     assert_private_exception(caught.value)
-    mock_run.assert_called_once()
+    mock_popen.assert_called_once()
 
 
 def test_run_semgrep_missing_binary(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "find_semgrep", lambda: None)
-    run = Mock()
-    monkeypatch.setattr(runner.subprocess, "run", run)
+    popen = Mock()
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
     with pytest.raises(runner.SemgrepNotFound) as caught:
         runner.run_semgrep(tmp_path, tmp_path, excludes=[], extract=Mock())
     assert_private_exception(caught.value)
-    run.assert_not_called()
+    popen.assert_not_called()
 
 
 @pytest.mark.parametrize("version", ["1.187.9", "1.188.0"])
@@ -505,15 +616,14 @@ def test_semgrep_version_uses_sanitized_environment(tmp_path, monkeypatch, binar
     cwd = []
     monkeypatch.setenv("SEMGREP_APP_TOKEN", "tok")
 
-    def run(args, **kwargs):
+    def invoke(args, private_dir, env, timeout):
         assert args == [str(binary), "--version"]
-        cwd.append(Path(kwargs["cwd"]))
-        assert cwd[-1].is_dir() and cwd[-1] != tmp_path
-        assert kwargs["env"] == runner.build_env(os.environ, cwd[-1])
-        assert kwargs["shell"] is False and kwargs["capture_output"] is True
-        return subprocess.CompletedProcess(args, 0, f"{version}\n".encode(), CANARY.encode())
+        cwd.append(private_dir)
+        assert private_dir.is_dir() and private_dir != tmp_path
+        assert env == runner.build_env(os.environ, private_dir)
+        return 0, f"{version}\n".encode()
 
-    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner, "_invoke", invoke)
     if version == "1.187.9":
         with pytest.raises(runner.SemgrepTooOld) as caught:
             runner.semgrep_version(binary)
@@ -522,6 +632,14 @@ def test_semgrep_version_uses_sanitized_environment(tmp_path, monkeypatch, binar
     else:
         assert runner.semgrep_version(binary) == version
     assert len(cwd) == 1 and not cwd[0].exists()
+
+
+def test_semgrep_version_uses_own_timeout(monkeypatch, binary):
+    invoke = Mock(return_value=(0, b"1.188.0\n"))
+    monkeypatch.setattr(runner, "_invoke", invoke)
+
+    assert runner.semgrep_version(binary) == "1.188.0"
+    assert invoke.call_args.args[3] == 30.0
 
 
 def test_find_semgrep_prefers_own_environment_then_path(tmp_path, monkeypatch):

@@ -161,6 +161,24 @@ def test_extract_arg_boundaries(language, text, expected):
     assert_private(extracted)
 
 
+@pytest.mark.parametrize("name, valid", [
+    ("rut-12345678-5", False),
+    ("id_123456", False),
+    ("user_id", True),
+    ("rut", True),
+    ("phone2", True),
+    ("a1234", True),
+])
+def test_valid_name_limits_consecutive_digits(name, valid):
+    assert extract._valid_name(name) is valid
+
+
+def test_extract_message_drops_key_with_long_digit_run():
+    assert extract_message('data["rut-12345678-5"] + user_id', "arg", PY) == result([
+        ("user_id", None),
+    ])
+
+
 @pytest.mark.parametrize("key", ["x" * 65, "-rut", "12rut", "rut ", " rut"])
 def test_extract_message_rejects_invalid_key(key):
     assert extract_message(f"{key}|x", "key_arg", PY) is None

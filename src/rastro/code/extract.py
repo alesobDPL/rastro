@@ -43,10 +43,12 @@ class _Field:
 
 
 def _valid_name(text: str) -> bool:
+    normalized = text.replace("$", "_").replace("-", "_")
     return (
         len(text) <= 64
         and not text.startswith("-")
-        and text.replace("$", "_").replace("-", "_").isidentifier()
+        and normalized.isidentifier()
+        and re.search(r"[0-9]{5,}", normalized) is None
     )
 
 

@@ -5,11 +5,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal, cast
@@ -21,6 +23,7 @@ RULES_DIR: Path = Path(__file__).with_name("rules")
 MESSAGE_CAP = 2048
 WIN_TMP_SAFE_LEN = 76
 GLOBAL_TIMEOUT_S = 300
+VERSION_TIMEOUT_S = 30.0
 
 ArgForm = Literal["arg", "key_arg"]
 ArgExtractor = Callable[[str, ArgForm, Language], object | None]
@@ -143,23 +146,56 @@ def rules_sha256(rules_dir: Path) -> str:
     return digest.hexdigest()
 
 
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    if sys.platform == "win32":
+        system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        with suppress(OSError):
+            taskkill = subprocess.Popen(
+                [str(system_dir / "taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                shell=False,
+            )
+            try:
+                taskkill.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                taskkill.kill()
+    else:
+        with suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    with suppress(OSError):
+        proc.kill()
+    with suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=5)
+
+
 def _invoke(
     args: list[str], cwd: Path, env: dict[str, str], timeout: float,
 ) -> tuple[int, bytes]:
     if timeout <= 0:
         raise SemgrepTimeout() from None
+    group = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
+        else {"start_new_session": True}
+    )
     try:
-        completed = subprocess.run(
-            args, cwd=cwd, env=env, capture_output=True, timeout=timeout, shell=False, check=False,
-        )
-    except subprocess.TimeoutExpired:
-        error = SemgrepTimeout()
+        with tempfile.TemporaryFile(dir=cwd) as stdout:
+            proc = subprocess.Popen(
+                args, cwd=cwd, env=env, stdout=stdout, stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL, shell=False, **group,
+            )
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_process_tree(proc)
+            else:
+                stdout.seek(0)
+                return returncode, stdout.read()
     except FileNotFoundError:
         error = SemgrepNotFound()
     except OSError:
         error = SemgrepFailed(1)
     else:
-        return completed.returncode, completed.stdout
+        error = SemgrepTimeout()
     raise error from None
 
 
@@ -167,7 +203,7 @@ def semgrep_version(binary: Path) -> str:
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
         env = build_env(os.environ, cwd)
-        code, stdout = _invoke([str(binary.absolute()), "--version"], cwd, env, GLOBAL_TIMEOUT_S)
+        code, stdout = _invoke([str(binary.absolute()), "--version"], cwd, env, VERSION_TIMEOUT_S)
     version = stdout.strip()
     if code or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise SemgrepFailed(code) from None

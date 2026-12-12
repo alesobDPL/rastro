@@ -75,6 +75,7 @@ def test_usage(tmp_path, monkeypatch, semgrep, args, message):
 
 @pytest.mark.parametrize("contents, code, message", [
     ("{", 2, "El JSON del escaneo no es válido."),
+    ('{"schema_version":"4"}', 2, "El JSON del escaneo no es válido."),
     ('{"schema_version":"2"}', 2,
      "El escaneo es de una versión anterior; vuelve a escanear con esta versión de Rastro."),
     (None, 1, "No se pudo leer el archivo de escaneo."),
@@ -95,8 +96,8 @@ def test_rejects_inventory_as_output(tmp_path, monkeypatch, semgrep, inventory_f
     if hard_link:
         output = tmp_path / "linked-inventory.json"
         os.link(inventory_file, output)
-    load_scan = Mock(wraps=command._load_scan)
-    monkeypatch.setattr(command, "_load_scan", load_scan)
+    load_scan = Mock(wraps=command._load_inventory_scan)
+    monkeypatch.setattr(command, "_load_inventory_scan", load_scan)
 
     result = cli.invoke(app, [
         "scan-code", str(tmp_path), "--inventory", str(inventory_file), "-o", str(output),
@@ -168,6 +169,16 @@ def test_stderr_reports_files_skipped_by_size(tmp_path, semgrep):
     assert CodeScan.from_json(result.stdout).summary.files_skipped.too_large == 2
 
 
+def test_scanning_filesystem_root_uses_fallback_name(semgrep):
+    root = Path(Path.cwd().anchor)
+
+    result = cli.invoke(app, ["scan-code", str(root)])
+
+    assert result.exit_code == 0
+    assert CodeScan.from_json(result.stdout).source.root_name == "raiz"
+    semgrep.assert_called_once_with(root, root, excludes=[], extract=extract_message)
+
+
 def test_stdout_is_utf8_with_cp1252_console(tmp_path, semgrep):
     root = tmp_path / "datos-δ-á"
     root.mkdir()
@@ -180,10 +191,20 @@ def test_stdout_is_utf8_with_cp1252_console(tmp_path, semgrep):
     assert result.stderr == SUMMARY.format(0) + "\n"
 
 
-def test_file_output_with_inventory(tmp_path, semgrep, inventory_file):
+def test_file_output_with_inventory(tmp_path, monkeypatch, semgrep, inventory_file):
     source = tmp_path / "source.py"
     source.touch()
     output = tmp_path / "output.json"
+    inventory_hash = sha256(inventory_file.read_bytes()).hexdigest()
+    original_open = Path.open
+    reads = []
+
+    def track_open(path, *args, **kwargs):
+        if path == inventory_file:
+            reads.append(path)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track_open)
     semgrep.return_value.matches.append(runner.RawMatch(
         "rastro.python.logging", CodeFindingKind.PII_IN_LOGS, Sink.LOGGING, Language.PYTHON,
         source.name, 1, 1, 0, 1, ExtractedArg((ExtractedName("ref_cliente", None),), None), False,
@@ -198,8 +219,9 @@ def test_file_output_with_inventory(tmp_path, semgrep, inventory_file):
     assert scan.source.root_name == scan.findings[0].path == source.name
     assert scan.findings[0].matched_as == "inventory"
     assert scan.settings.inventory.model_dump() == {
-        "sha256": sha256(inventory_file.read_bytes()).hexdigest(), "names": 1,
+        "sha256": inventory_hash, "names": 1,
     }
+    assert reads == [inventory_file]
     semgrep.assert_called_once_with(
         tmp_path.resolve(), source.resolve(), excludes=[], extract=extract_message,
     )
