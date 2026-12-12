@@ -1,12 +1,27 @@
+import re
 from collections.abc import Mapping, Sequence
 from fnmatch import fnmatchcase
 
 import pymysql
-from sqlalchemy import Connection, Engine, bindparam, create_engine, make_url, text
+from sqlalchemy import (
+    Connection,
+    Engine,
+    Select,
+    bindparam,
+    column,
+    create_engine,
+    literal_column,
+    make_url,
+    select,
+    text,
+)
+from sqlalchemy import table as sql_table
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql import quoted_name
 
 from rastro.connectors import sampling
 from rastro.connectors.types import (
+    CatalogNotice,
     CatalogReadError,
     ColumnInfo,
     ConnectionFailed,
@@ -27,6 +42,7 @@ _TEXT_TYPES = frozenset(
 _SAMPLED_TYPES = frozenset(
     {"smallint", "mediumint", "int", "bigint", "decimal", "float", "double", "json"}
 )
+_SCHEMA_GRANT = re.compile(r"GRANT ([A-Z0-9_, ]+) ON (?:\*\.\*|`((?:[^`]|``)+)`\.\*) TO ")
 
 _SCHEMAS = text("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA")
 
@@ -61,6 +77,57 @@ def table_read_error(exc) -> TableReadError:
     return TableReadError(f"error al leer la tabla (código {code})")
 
 
+def _confirmed_schemas(lines: Sequence[str], schemas: Sequence[str]) -> set[str]:
+    if any(line.startswith("REVOKE ") for line in lines):
+        return set()
+
+    confirmed = set()
+    for line in lines:
+        match = _SCHEMA_GRANT.match(line)
+        if match is None:
+            continue
+        privileges, name = match.groups()
+        if {privilege.strip() for privilege in privileges.split(",")}.isdisjoint(
+            {"SELECT", "ALL PRIVILEGES", "ALL"}
+        ):
+            continue
+        if name is None:
+            return set(schemas)
+        confirmed.add(name.replace("``", "`").replace(r"\_", "_").replace(r"\%", "%"))
+    return confirmed.intersection(schemas)
+
+
+def _visibility_error_code(exc: Exception) -> int | None:
+    original = getattr(exc, "orig", None) if isinstance(exc, SQLAlchemyError) else exc
+    code = original.args[0] if isinstance(original, pymysql.err.Error) and original.args else None
+    if type(code) is not int:
+        return None
+    if 2000 <= code <= 2999:
+        raise ConnectionFailed() from None
+    return code
+
+
+def _read_grants(connection: Connection) -> list[str]:
+    try:
+        grants = [row[0] for row in connection.execute(text("SHOW GRANTS"))]
+    except Exception as exc:
+        _visibility_error_code(exc)
+        return []
+    return [
+        grant.decode("utf-8", errors="replace") if isinstance(grant, bytes) else grant
+        for grant in grants
+    ]
+
+
+def _can_select(connection: Connection, query: Select) -> bool | None:
+    # None indica que la consulta falló por un motivo distinto de los permisos.
+    try:
+        connection.execute(query.limit(0))
+    except Exception as exc:
+        return False if _visibility_error_code(exc) in (1142, 1143) else None
+    return True
+
+
 def connect_args(url_query: Mapping[str, str], statement_timeout_ms: int) -> dict:
     args = {
         "local_infile": False,
@@ -93,6 +160,7 @@ class MySQLConnector:
         # El motor y el pool pueden registrar muestras y errores del driver.
         self._engine.logger.disabled = True
         self._engine.pool.logger.disabled = True
+        self._selected_schemas: list[str] | None = None
 
     @property
     def engine(self) -> Engine:
@@ -168,7 +236,35 @@ class MySQLConnector:
             if code == 3024:
                 raise CatalogReadError("la consulta superó el tiempo máximo") from None
             raise CatalogReadError(f"error del servidor (código {code})") from None
+        self._selected_schemas = selected
         return list(tables.values())
+
+    def catalog_notices(self, tables: Sequence[TableInfo]) -> list[CatalogNotice]:
+        selected = self._selected_schemas
+        if selected is None:
+            return []
+
+        with self._connect() as connection:
+            confirmed = _confirmed_schemas(_read_grants(connection), selected)
+            notices = [
+                CatalogNotice("schema", schema) for schema in selected if schema not in confirmed
+            ]
+            for table in tables:
+                if table.schema in confirmed:
+                    continue
+                relation = sql_table(
+                    quoted_name(table.name, True),
+                    *(column(quoted_name(info.name, True)) for info in table.columns),
+                    schema=quoted_name(table.schema, True),
+                )
+                star = select(literal_column("*")).select_from(relation)
+                if _can_select(connection, star) is not False:
+                    continue
+                readable = _can_select(connection, select(*relation.c)) if table.columns else False
+                if readable is not None:
+                    kind = "hidden_columns" if readable else "unreadable"
+                    notices.append(CatalogNotice(kind, table.schema, table.name))
+        return notices
 
     def sample(self, table: TableInfo, n: int) -> TableSample:
         if not any(info.sampled for info in table.columns):

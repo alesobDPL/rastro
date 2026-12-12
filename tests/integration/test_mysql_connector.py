@@ -102,3 +102,15 @@ def test_list_tables_defaults_to_url_database(mysql_url, loaded_dataset, open_co
     connector = open_connector(url.render_as_string(hide_password=False))
 
     assert {table.schema for table in connector.list_tables()} == {"veterinaria"}
+
+
+def test_catalog_notices_report_restricted_schema_and_table(loaded_dataset, open_connector):
+    from rastro.connectors.types import CatalogNotice
+
+    connector = open_connector()
+    tables = connector.list_tables(["veterinaria", "permisos"])
+
+    assert connector.catalog_notices(tables) == [
+        CatalogNotice("schema", "permisos"),
+        CatalogNotice("hidden_columns", "permisos", "restringida"),
+    ]
