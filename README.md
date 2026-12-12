@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) está en `feat/mysql` y queda pendiente de fusionar a `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) está en desarrollo en la rama `feat/escaneo-codigo`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -253,7 +253,7 @@ rastro report code.json
 rastro report scan.json --code code.json
 ```
 
-`RUTA` es un directorio o archivo local. Rastro no clona repositorios. Si omites `-o`, el JSON sale por la salida estándar. El resumen sale por la salida de errores con la forma «Escaneados N archivos; M con errores de análisis; K hallazgos.»
+`RUTA` es un directorio o archivo local. Rastro no clona repositorios. Si omites `-o`, el JSON sale por la salida estándar. El resumen sale por la salida de errores con la forma «Escaneados N archivos; M con errores de análisis; K hallazgos.» Para los archivos de más de 1 MB, ver [Qué no detecta](#qué-no-detecta).
 
 `--inventory` recibe un JSON de `rastro scan`. Sus columnas personales sin marca amplían los nombres que reconoce el escaneo de código. El inventario solo amplía la detección y nunca quita hallazgos. `--exclude` se pasa a Semgrep y se puede repetir.
 
@@ -291,6 +291,7 @@ Rastro clasifica los nombres que encuentra en los argumentos (variables, atribut
 - Wrappers propios de logging, como `mi_log(...)`.
 - Acceso por corchetes (`window['dataLayer']`), alias (`const dl = window.dataLayer`) y la aserción de no nulidad (`!`) de TypeScript.
 - Nombres que pasan el tope de 2048 caracteres del argumento.
+- Archivos de más de 1 MB (1.000.000 de bytes). `rastro scan-code` sí analiza los archivos de exactamente ese tamaño. Los omitidos quedan fuera del conteo de archivos escaneados y del de errores de análisis. Si hay alguno, Rastro muestra por la salida de errores, después del resumen, «Omitidos N archivos por superar 1 MB: no se analizaron.» En el JSON, el conteo aparece en `summary.files_skipped.too_large`, un entero mayor o igual a cero que siempre está presente. El reporte de código lo muestra en la fila «Omitidos por superar 1 MB».
 
 En `dev`, un objeto completo pasado a un log, como `request.json`, se detecta como `whole_object` pero queda sin marcar como sensible porque no trae nombres de campos. `product.name` da falsos positivos.
 
