@@ -316,3 +316,36 @@ def test_report_privacy(mysql_url, scan_output, full_scan, dataset_values, tmp_p
     )
     if leaks:
         pytest.fail(f"El reporte {fmt} expuso {leaks} valores del dataset.", pytrace=False)
+
+
+def test_scan_mysql_warns_about_partial_catalog(mysql_url, dataset, tmp_path):
+    destination = tmp_path / "scan.json"
+    result = runner.invoke(app, [
+        "scan", mysql_url, "--no-config", "-o", str(destination),
+        "--schema", "veterinaria", "--schema", "permisos",
+    ])
+
+    exit_code = result.exit_code
+    assert exit_code == 0
+    _check_password(mysql_url, (result.stderr,))
+    notices = [line for line in result.stderr.splitlines() if line.startswith("Aviso.")]
+    assert (
+        "Aviso. No se pudo confirmar que la cuenta tenga SELECT sobre todo el esquema permisos: "
+        "MySQL oculta las tablas y columnas sin permiso, "
+        "así que el inventario puede estar incompleto."
+    ) in notices
+    assert (
+        "Aviso. La cuenta no ve todas las columnas de permisos.restringida: "
+        "el inventario de esa tabla está incompleto."
+    ) in notices
+    assert all("veterinaria" not in line for line in notices)
+    if "correo" in result.stderr:
+        pytest.fail("El aviso expuso el nombre de la columna oculta.", pytrace=False)
+
+    scan = _parse_scan(destination.read_text(encoding="utf-8"))
+    restricted = next(
+        table for table in scan.tables
+        if (table.schema_name, table.name) == ("permisos", "restringida")
+    )
+    assert [column.name for column in restricted.columns] == ["id"]
+    assert scan.summary.failed_tables == 0
