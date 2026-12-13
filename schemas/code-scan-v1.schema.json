@@ -1,0 +1,430 @@
+{
+  "$defs": {
+    "ByCategory": {
+      "additionalProperties": false,
+      "properties": {
+        "pii_in_logs": {
+          "minimum": 0,
+          "title": "Pii In Logs",
+          "type": "integer"
+        },
+        "pii_to_third_party": {
+          "minimum": 0,
+          "title": "Pii To Third Party",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pii_in_logs",
+        "pii_to_third_party"
+      ],
+      "title": "ByCategory",
+      "type": "object"
+    },
+    "Category": {
+      "enum": [
+        "identifier",
+        "contact",
+        "location",
+        "financial",
+        "sensitive",
+        "minors"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "CodeFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {
+          "pattern": "^rastro\\.(python|js)\\.[a-z0-9_]+$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CodeFindingKind"
+        },
+        "sink": {
+          "$ref": "#/$defs/Sink"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line_start": {
+          "minimum": 1,
+          "title": "Line Start",
+          "type": "integer"
+        },
+        "line_end": {
+          "minimum": 1,
+          "title": "Line End",
+          "type": "integer"
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "data_categories": {
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "minItems": 1,
+          "title": "Data Categories",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "sensitive": {
+          "title": "Sensitive",
+          "type": "boolean"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "matched_as": {
+          "$ref": "#/$defs/MatchedAs"
+        },
+        "names": {
+          "items": {
+            "pattern": "^[a-z0-9_]{1,64}$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Names",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "recommendations": {
+          "items": {
+            "pattern": "^[a-z_]{1,64}$",
+            "type": "string"
+          },
+          "title": "Recommendations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rule_id",
+        "kind",
+        "sink",
+        "path",
+        "line_start",
+        "line_end",
+        "language",
+        "data_categories",
+        "sensitive",
+        "confidence",
+        "matched_as",
+        "names",
+        "recommendations"
+      ],
+      "title": "CodeFinding",
+      "type": "object"
+    },
+    "CodeFindingKind": {
+      "enum": [
+        "pii_in_logs",
+        "pii_to_third_party"
+      ],
+      "title": "CodeFindingKind",
+      "type": "string"
+    },
+    "CodeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "semgrep_version": {
+          "title": "Semgrep Version",
+          "type": "string"
+        },
+        "rules_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Rules Sha256",
+          "type": "string"
+        },
+        "languages": {
+          "items": {
+            "$ref": "#/$defs/Language"
+          },
+          "title": "Languages",
+          "type": "array"
+        },
+        "excluded": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "inventory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InventoryRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "semgrep_version",
+        "rules_sha256",
+        "languages",
+        "excluded",
+        "inventory"
+      ],
+      "title": "CodeSettings",
+      "type": "object"
+    },
+    "CodeSource": {
+      "additionalProperties": false,
+      "properties": {
+        "root_name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Root Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "root_name"
+      ],
+      "title": "CodeSource",
+      "type": "object"
+    },
+    "CodeSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "files_scanned": {
+          "minimum": 0,
+          "title": "Files Scanned",
+          "type": "integer"
+        },
+        "files_with_errors": {
+          "$ref": "#/$defs/FilesWithErrors"
+        },
+        "files_skipped": {
+          "$ref": "#/$defs/FilesSkipped"
+        },
+        "findings": {
+          "minimum": 0,
+          "title": "Findings",
+          "type": "integer"
+        },
+        "by_category": {
+          "$ref": "#/$defs/ByCategory"
+        },
+        "sensitive_findings": {
+          "minimum": 0,
+          "title": "Sensitive Findings",
+          "type": "integer"
+        },
+        "nosemgrep_ignored": {
+          "minimum": 0,
+          "title": "Nosemgrep Ignored",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files_scanned",
+        "files_with_errors",
+        "files_skipped",
+        "findings",
+        "by_category",
+        "sensitive_findings",
+        "nosemgrep_ignored"
+      ],
+      "title": "CodeSummary",
+      "type": "object"
+    },
+    "FilesSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "too_large": {
+          "minimum": 0,
+          "title": "Too Large",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "too_large"
+      ],
+      "title": "FilesSkipped",
+      "type": "object"
+    },
+    "FilesWithErrors": {
+      "additionalProperties": false,
+      "properties": {
+        "parse": {
+          "minimum": 0,
+          "title": "Parse",
+          "type": "integer"
+        },
+        "timeout": {
+          "minimum": 0,
+          "title": "Timeout",
+          "type": "integer"
+        },
+        "other": {
+          "minimum": 0,
+          "title": "Other",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "parse",
+        "timeout",
+        "other"
+      ],
+      "title": "FilesWithErrors",
+      "type": "object"
+    },
+    "InventoryRef": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "names": {
+          "minimum": 0,
+          "title": "Names",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sha256",
+        "names"
+      ],
+      "title": "InventoryRef",
+      "type": "object"
+    },
+    "Language": {
+      "enum": [
+        "python",
+        "javascript",
+        "typescript"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "MatchedAs": {
+      "enum": [
+        "name",
+        "inventory",
+        "whole_object"
+      ],
+      "title": "MatchedAs",
+      "type": "string"
+    },
+    "Recommendation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "text"
+      ],
+      "title": "Recommendation",
+      "type": "object"
+    },
+    "Sink": {
+      "enum": [
+        "logging",
+        "console",
+        "print",
+        "segment",
+        "mixpanel",
+        "posthog",
+        "sentry",
+        "amplitude",
+        "gtag",
+        "meta_pixel",
+        "data_layer"
+      ],
+      "title": "Sink",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "code",
+      "title": "Kind",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "rastro_version": {
+      "title": "Rastro Version",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/CodeSource"
+    },
+    "settings": {
+      "$ref": "#/$defs/CodeSettings"
+    },
+    "summary": {
+      "$ref": "#/$defs/CodeSummary"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/CodeFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "recommendations": {
+      "items": {
+        "$ref": "#/$defs/Recommendation"
+      },
+      "title": "Recommendations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "schema_version",
+    "rastro_version",
+    "started_at",
+    "finished_at",
+    "source",
+    "settings",
+    "summary",
+    "findings",
+    "recommendations"
+  ],
+  "title": "CodeScan",
+  "type": "object"
+}

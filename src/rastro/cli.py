@@ -1,10 +1,12 @@
 import math
+import sys
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 from typer.core import TyperCommand
 
+from rastro.code.command import scan_code
 from rastro.connectors.factory import engine_for_url, open_connector
 from rastro.connectors.postgres import PostgresConnector
 from rastro.connectors.types import (
@@ -51,8 +53,17 @@ class _ScanCommand(TyperCommand):
             _exit_with_error("Argumentos inválidos. Consulta rastro scan --help.", 2)
 
 
+class _ScanCodeCommand(TyperCommand):
+    def parse_args(self, ctx: typer.Context, args: list[str]) -> list[str]:
+        try:
+            return super().parse_args(ctx, args)
+        except UsageError:
+            _exit_with_error("Argumentos inválidos. Consulta rastro scan-code --help.", 2)
+
+
 app = typer.Typer(pretty_exceptions_enable=False)
 app.command()(report)
+app.command("scan-code", cls=_ScanCodeCommand)(scan_code)
 
 
 @app.callback()
@@ -169,7 +180,8 @@ def scan(
 
         text = result.to_json()
         if output is None:
-            typer.echo(text)
+            sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
             return
     except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
         _exit_with_error(str(exc), 2)

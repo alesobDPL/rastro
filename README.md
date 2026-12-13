@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) está en `feat/mysql` y queda pendiente de fusionar a `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Rastro no escanea repositorios de código. Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) está en desarrollo en la rama `feat/escaneo-codigo`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -12,6 +12,7 @@ Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos p
 - Opcional (`--llm`): una capa de IA revisa las candidatas y solo puede **subir** el estado de una columna a personal, nunca bajarlo. Sin `--llm`, nada sale de tu máquina.
 - Escribe un reporte JSON donde los valores quedan enmascarados (contrato v4, [esquema](schemas/scan-v4.schema.json)).
 - Incluye un dataset sintético etiquetado y un evaluador para medir la calidad de la detección con precisión y exhaustividad.
+- Con `rastro scan-code`, busca posibles fugas de datos personales en llamadas a logs y SDK de analítica en Python, JavaScript y TypeScript.
 
 ## Instalación
 
@@ -208,6 +209,120 @@ Con esfuerzo `none` el resultado es prácticamente el mismo (F1 en sellado 0,741
 - Las reglas solas rinden mucho peor en dominios nuevos (sellado: precisión 0,50, exhaustividad 0,33) que en `dev` (0,98 y 0,78): se ajustaron a ese vocabulario. La mayor parte de los falsos positivos del sellado ya los daban las reglas, no la IA; no se ajustó nada tras ver esas cifras, para no invalidar la medición.
 - Con 116 columnas en el sellado, cada columna mueve las cifras casi un punto. Son datos sintéticos y generados por el propio proyecto; no equivalen a una base real.
 - En `dev` y `holdout` la IA sube la exhaustividad a costa de algo de precisión en `dev` (0,978 → 0,948).
+
+### Resultados del escaneo de código (2026-12-10)
+
+El ejemplo es sintético y propio del proyecto. `vet/` (Flask) y `shop/` (TypeScript/Express) forman `dev` y sirvieron para ajustar las reglas. `holdout/` no se usó para ajustar nada. Los casos marcados `out_of_scope` no cuentan.
+
+```powershell
+New-Item -ItemType Directory -Force eval/results
+rastro scan-code eval/code_sample -o eval/results/code.json
+python -m eval.evaluate_code eval/results/code.json eval/code_sample
+```
+
+En la medición M1 del 2026-12-10 en Windows con Semgrep CE 1.188.0 se escanearon 9 archivos, con 0 errores de análisis y 57 hallazgos (no medido en Linux).
+
+| Partición | Categoría | Precisión | Exhaustividad | F1 | Exhaustividad en sensibles |
+| --- | --- | --- | --- | --- | --- |
+| dev | total | 0,951 | 1,000 | 0,975 | 0,889 |
+| dev | `pii_in_logs` | 0,905 | 1,000 | 0,950 | 0,800 |
+| dev | `pii_to_third_party` | 1,000 | 1,000 | 1,000 | 1,000 |
+| holdout | total | 0,938 | 1,000 | 0,968 | 0,800 |
+| holdout | `pii_in_logs` | 0,875 | 1,000 | 0,933 | 1,000 |
+| holdout | `pii_to_third_party` | 1,000 | 1,000 | 1,000 | 0,667 |
+
+En `dev` hubo 39 verdaderos positivos, 2 falsos positivos y 0 falsos negativos. En `holdout` hubo 15 verdaderos positivos, 1 falso positivo y 0 falsos negativos.
+
+**Cómo leerlos con honestidad.** La exhaustividad de 1,000 se calcula solo sobre los casos sembrados dentro del alcance (ver [Qué no detecta](#qué-no-detecta)). `holdout` es pequeño. Con 15 casos esperados, cada caso mueve la exhaustividad unos 7 puntos porcentuales. Con 5 casos sensibles, cada uno mueve la exhaustividad en sensibles 20 puntos porcentuales. El ejemplo es sintético y lo hizo el propio proyecto. Sus cifras no equivalen a las de un repositorio real.
+
+## Escaneo de código (rastro[code])
+
+### Instalación y uso
+
+Desde un clon del repositorio, instala el extra `code`. Requiere Semgrep CE 1.188.0 o superior, menor que 2. Para desarrollo, usa `pip install -e ".[dev,code]"`.
+
+```powershell
+pip install -e ".[code]"
+```
+
+```powershell
+rastro scan-code RUTA -o code.json
+rastro scan-code RUTA --inventory scan.json -o code.json
+rastro scan-code RUTA --exclude "vendor/**" -o code.json
+rastro report code.json
+rastro report scan.json --code code.json
+```
+
+`RUTA` es un directorio o archivo local. Rastro no clona repositorios. Si omites `-o`, el JSON sale por la salida estándar. El resumen sale por la salida de errores con la forma «Escaneados N archivos; M con errores de análisis; K hallazgos.» Para los archivos de más de 1 MB, ver [Qué no detecta](#qué-no-detecta).
+
+`--inventory` recibe un JSON de `rastro scan`. Sus columnas personales sin marca amplían los nombres que reconoce el escaneo de código. El inventario solo amplía la detección y nunca quita hallazgos. `--exclude` se pasa a Semgrep y se puede repetir.
+
+### Códigos de salida
+
+- `0` indica que el escaneo se completó, con o sin hallazgos.
+- `1` indica que Semgrep falló, superó el tiempo máximo o que no se pudo leer o escribir un archivo.
+- `2` indica uso inválido, Semgrep ausente o una versión de Semgrep anterior a la mínima.
+
+El comando muestra estos mensajes según el error.
+
+- Para escanear código instala rastro[code]: `pip install "rastro[code]"`.
+- La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro[code].
+- Semgrep no pudo completar el análisis (código N).
+- Semgrep superó el tiempo máximo de 300 s.
+- Semgrep no pudo arrancar: la ruta de la carpeta temporal (TMP/TEMP) es demasiado larga. Define TMP y TEMP con una ruta corta (por ejemplo C:\Temp) y vuelve a intentarlo.
+
+### Qué detecta
+
+| Categoría | Python | JavaScript/TypeScript (incluidos JSX y TSX) |
+| --- | --- | --- |
+| `pii_in_logs` | `print(...)` y métodos `debug`, `info`, `warning`, `warn`, `error`, `exception`, `critical` y `log` de `logging` u otro objeto. | `console.log`, `console.info`, `console.warn`, `console.error`, `console.debug` y `console.trace`. En otros objetos, métodos `debug`, `info`, `warn`, `error`, `fatal` y `trace`. |
+| `pii_to_third_party` | Segment (`analytics.track`, `analytics.identify`), Mixpanel (métodos `track` y `people_set` en cualquier objeto salvo `analytics` y `posthog`), PostHog (`posthog.capture`, `posthog.identify`) y Sentry (`sentry_sdk.set_user`, `sentry_sdk.set_context`, `sentry_sdk.set_extra`, `sentry_sdk.capture_message`). | Segment (`analytics.track`, `analytics.identify`, `analytics.page`), Mixpanel (`mixpanel.track`, `mixpanel.identify`, `mixpanel.people.set`), PostHog (`posthog.capture`, `posthog.identify`), Sentry (`Sentry.setUser`, `Sentry.setContext`, `Sentry.setExtra`, `Sentry.captureMessage`), Amplitude (`amplitude.track`, `amplitude.setUserId`), `gtag(...)`, `fbq(...)` y `dataLayer.push(...)`. |
+
+En JavaScript y TypeScript, las reglas de `console` y de terceros incluyen los prefijos `window.` y `globalThis.` y el acceso opcional a propiedades con `?.`, como `window?.console.log(...)`, `globalThis?.gtag(...)` y `window.dataLayer?.push(...)`. El patrón de logging de otros objetos incluye `logger?.info(...)`.
+
+Rastro clasifica los nombres que encuentra en los argumentos (variables, atributos y claves) con sus reglas de nombres o por coincidencia exacta con un nombre normalizado del inventario. También detecta objetos completos (`whole_object`), como `req.body`, `request.json`, `user` o `cliente`, cuando se pasan directamente a la llamada. El reporte indica «posible fuga» con una confianza.
+
+### Qué no detecta
+
+- Flujos entre expresiones, como `data = req.body; logger.info(data)`.
+- Envíos con `fetch` o `requests.post`, ni SDK que no estén en la tabla.
+- Destinos de logs configurados fuera del código.
+- Nombres opacos sin `--inventory` o que no figuran entre los nombres que aporta el inventario.
+- Wrappers propios de logging, como `mi_log(...)`.
+- Acceso por corchetes (`window['dataLayer']`), alias (`const dl = window.dataLayer`) y la aserción de no nulidad (`!`) de TypeScript.
+- Nombres que pasan el tope de 2048 caracteres del argumento.
+- Archivos de más de 1 MB (1.000.000 de bytes). `rastro scan-code` sí analiza los archivos de exactamente ese tamaño. Los omitidos quedan fuera del conteo de archivos escaneados y del de errores de análisis. Si hay alguno, Rastro muestra por la salida de errores, después del resumen, «Omitidos N archivos por superar 1 MB: no se analizaron.» En el JSON, el conteo aparece en `summary.files_skipped.too_large`, un entero mayor o igual a cero que siempre está presente. El reporte de código lo muestra en la fila «Omitidos por superar 1 MB».
+
+En `dev`, un objeto completo pasado a un log, como `request.json`, se detecta como `whole_object` pero queda sin marcar como sensible porque no trae nombres de campos. `product.name` da falsos positivos.
+
+### Ejecución de un binario de terceros
+
+Rastro ejecuta Semgrep CE, un programa de terceros, sobre tu código. Semgrep analiza su sintaxis (lo parsea) sin ejecutar el código.
+
+- El escaneo funciona sin conexión. Rastro invoca Semgrep sin shell y solo con las reglas locales empaquetadas. No usa la selección automática de reglas ni reglas del registro de Semgrep.
+- La invocación lleva `--metrics=off` y `--disable-version-check`. El entorno del subproceso se limpia de todas las variables `SEMGREP_*` del usuario, incluido `SEMGREP_APP_TOKEN`, y se fija `SEMGREP_SEND_METRICS=off`.
+- El stderr de Semgrep nunca se muestra. El JSON y los reportes incluyen rutas, líneas, nombres normalizados y categorías, sin código ni valores.
+- El log de Semgrep va a un directorio temporal propio que se borra al terminar. Si se mata el proceso, el log puede quedar en la carpeta temporal.
+
+El escaneo corre dos veces, una con `--disable-nosem` para contar los ignorados. Las dos pasadas tienen un tope total de 300 s.
+
+### Licencias
+
+Semgrep CE se distribuye bajo LGPL-2.1-or-later y pip lo instala como paquete aparte con el extra `code`. Las reglas de `src/rastro/code/rules/` son propias, escritas para rastro. Ninguna viene del registro de Semgrep, cuyas reglas tienen una licencia (Semgrep Rules License v1.0) que no permite redistribuirlas.
+
+### Windows
+
+Las reglas se prueban en la CI de Linux. Las cifras de calidad se midieron en Windows con Semgrep CE 1.188.0. Si una ruta larga de `TMP` o `TEMP` impide que Semgrep arranque, rastro muestra el mensaje de la carpeta temporal. Define `TMP` y `TEMP` con una ruta corta, por ejemplo `C:\Temp`. Si Semgrep no funciona en tu Windows, usa WSL o Docker con Linux.
+
+### Ignorar hallazgos con `nosemgrep`
+
+En la línea del hallazgo, agrega `# nosemgrep: rastro.python.logging` en Python o `// nosemgrep: <id>` en JavaScript y TypeScript. También se respeta `nosemgrep` sin id. El número de ignorados sale en `summary.nosemgrep_ignored`. `rastro.yml` no se aplica al escaneo de código.
+
+### Exclusiones por defecto
+
+- Fuera de un repositorio Git, Semgrep omite por defecto `tests/` y `node_modules/`.
+- Dentro de un repositorio Git, analiza los archivos versionados y los no versionados, y omite los que ignora `.gitignore`.
+- Para excluir otras rutas, usa `--exclude`.
 
 ## Límites conocidos de esta versión
 

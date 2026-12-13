@@ -1,0 +1,165 @@
+<style>
+    :root {
+      --text: #1f2328;
+      --background: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --critical: #b42318;
+      --high: #c4320a;
+      --medium: #9a6700;
+      --low: #1a7f37;
+      --ambiguous: #6e7781;
+      --text-muted: #57606a;
+      --accent: #0b4f8a;
+      --critical-tint: #fef3f2;
+      --high-tint: #fff4ed;
+      --medium-tint: #fff8c5;
+      --medium-ink: #8a5a00;
+      --low-tint: #dafbe1;
+      --low-ink: #116329;
+      --ambiguous-ink: #57606a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 24px;
+      background: var(--background);
+      color: var(--text);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
+    .toc { position: sticky; top: 16px; align-self: start; display: grid; gap: 4px; }
+    h1, h2, h3, h4, p, ul, ol, dl, pre { margin: 0 0 12px; }
+    h1 { font-size: 28px; }
+    h2 { font-size: 24px; }
+    h3 { font-size: 20px; }
+    h4 { font-size: 16px; }
+    p { max-width: 75ch; }
+    section, main > details { margin-bottom: 32px; }
+    header { margin-bottom: 24px; }
+    a { color: var(--accent); }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .metadata, .chips { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+    .metadata { font-size: 14px; }
+    .metadata div { display: flex; flex-wrap: wrap; gap: 0 4px; }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .metric, .notice, pre { background: var(--surface); }
+    .metric dt, .muted, .facts, .count { color: var(--text-muted); }
+    .metric dt { font-size: 13px; }
+    .metric dd { font-size: 28px; font-weight: 600; }
+    .critical { --tone: var(--critical); --tint: var(--critical-tint); }
+    .high { --tone: var(--high); --tint: var(--high-tint); }
+    .medium { --tone: var(--medium); --tint: var(--medium-tint); --ink: var(--medium-ink); }
+    .low { --tone: var(--low); --tint: var(--low-tint); --ink: var(--low-ink); }
+    .ambiguous { --tone: var(--ambiguous); --ink: var(--ambiguous-ink); }
+    .badge {
+      display: inline-block;
+      border: 1px solid var(--tone, var(--border));
+      border-radius: 8px;
+      padding: 0 8px;
+      color: var(--ink, var(--tone, var(--text)));
+      background: var(--tint, var(--surface));
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 4px;
+      background: var(--tone, var(--border));
+    }
+    .verdict, .metric, .notice, details, .recommendation, pre, .chip {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    .verdict, .card, .notice { border-left: 4px solid var(--tone, var(--border)); }
+    .verdict { margin-bottom: 12px; }
+    .verdict strong { font-size: 24px; }
+    .verdict .badge { font-size: 20px; }
+    .verdict p, .notice > :last-child { margin-bottom: 0; }
+    .notice { font-size: 14px; }
+    .chip { display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; padding-block: 4px; }
+    .priorities li { margin-bottom: 8px; }
+    .distribution-track, .meter { display: flex; overflow: hidden; border-radius: 8px; background: var(--border); }
+    .distribution {
+      display: grid;
+      grid-template-columns: 12ch minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .distribution-track { height: 12px; }
+    .meter { width: 100%; max-width: 80px; height: 8px; }
+    .distribution-track > span, .meter > span { background: var(--tone); }
+    .recommendations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .recommendation h3 { margin-bottom: 4px; }
+    table { width: 100%; border-spacing: 0; font-size: 14px; margin-bottom: 12px; }
+    .table-wrap { overflow-x: auto; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+    thead th { background: var(--surface); }
+    .column, code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace; }
+    .column { min-width: 14ch; }
+    .literal, pre { white-space: pre-wrap; }
+    .fold, .card, .sub-fold { margin-bottom: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
+    summary h2, summary h4 { display: inline; margin: 0; }
+    .card-heading {
+      display: inline-grid;
+      width: calc(100% - 24px);
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: start;
+      gap: 8px;
+      vertical-align: top;
+    }
+    .facts { font-size: 14px; font-weight: 400; }
+    .details-body { padding-top: 12px; }
+    .schema + .schema { margin-top: 24px; }
+
+    @media (width < 1024px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .toc { position: static; display: flex; flex-wrap: wrap; }
+      .toc .chip { min-height: 44px; }
+    }
+    @media (max-width: 1024px) {
+      .card-heading { grid-template-columns: minmax(0, 1fr) auto; }
+      .facts { grid-column: 1 / -1; }
+    }
+    @media (max-width: 640px) {
+      body { padding: 12px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .recommendations { grid-template-columns: minmax(0, 1fr); }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody, tr, td, tbody th { display: block; }
+      tr { border-bottom: 1px solid var(--border); padding: 4px 0; }
+      td, tbody th { padding: 4px; border: 0; min-width: 0; }
+      [data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font: 600 13px system-ui, sans-serif;
+        color: var(--text-muted);
+      }
+    }
+
+    @media print {
+      body { max-width: none; padding: 0; }
+      * { background: none !important; }
+      .layout, .recommendations { display: block; }
+      details::details-content { content-visibility: visible; }
+      details > :not(summary) { display: block; }
+      .toc, .distribution, .yaml { display: none; }
+      .meter { display: none; }
+      a, .badge { color: inherit; }
+      h1, h2, h3, h4 { break-after: avoid; }
+      tr, .card, .recommendation { break-inside: avoid; }
+    }
+  </style>

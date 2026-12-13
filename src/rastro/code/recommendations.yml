@@ -1,0 +1,12 @@
+- id: redact_logs
+  title: No registres el objeto completo
+  text: Registra un identificador interno o enmascara el dato antes de escribirlo en el log.
+- id: log_allowlist
+  title: Usa una lista de campos permitidos
+  text: Configura el formateador de logs para que solo escriba los campos permitidos.
+- id: review_third_party
+  title: Revisa el envío al proveedor
+  text: Envía al proveedor un identificador seudónimo en vez del dato y revisa el contrato de encargo de tratamiento.
+- id: sensitive_out_of_logs
+  title: Saca los datos sensibles de los logs
+  text: No registres datos sensibles ni de menores; si necesitas trazabilidad, registra solo un identificador interno.
