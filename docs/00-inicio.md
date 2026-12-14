@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas).
 - **Funcionalidad activa:** F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Rama `feat/privacy-ci` creada desde `main`.
-- **Lote en curso:** lote 0 de 5 (E65 contrato `migration-check-v1`, E66 `personal:` en `rastro.yml`, E67 `action.yml`), **lanzados a Codex** el 2026-12-14 (autorizado por el propietario).
-- **Último avance:** plan de F6 aprobado y encargos del lote 0 escritos y comprobados (2026-12-14). Antes, ese día, E64 integrado y `main` publicada (`0d5c6f0`).
+- **Lote en curso:** lote 0 de 5 (E65 contrato `migration-check-v1`, E66 `personal:` en `rastro.yml`, E67 `action.yml`), entregado y auditado el 2026-12-14; recomendación: aceptar los tres.
+- **Último avance:** auditoría del lote 0: las tres suites pasan fuera del sandbox de Codex, sin hallazgos que bloqueen. `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** recoger y auditar E65, E66 y E67. `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
+- **Siguiente paso:** el propietario acepta o devuelve E65, E66 y E67; luego se integran en `feat/privacy-ci` y se redactan los encargos del lote 1 (incluye H1 de E65: rutas canónicas en el recolector).
 - **Pendiente del propietario:** fijar por SHA las acciones de la CI del repo en un cambio aparte, después de F6 (recomendado); publicar `main` con `action.yml` y crear el repo de demostración de F6 (se pedirá tras el lote 4 y la revisión final); publicar los commits de documentación que están solo en local; la licencia; R4 y R7; hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
 - **Última bitácora:** [2026-12-12-1800-cierre-f5-revision-final](privado/bitacora/2026-12-12-1800-cierre-f5-revision-final.md).
@@ -77,9 +77,9 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E61 README de F5 (T16) | F5 · lote 4 | **aceptado e integrado** (2026-12-12, `ccbe6ba`; 1 ronda; suite completa 1478 OK, 41 omitidas) | — |
 | E62 archivos omitidos por tamaño (Enmienda 3) | F5 · lote 5 | integrado (2026-12-11, `f27951c`) | — |
 | E63 correcciones de la revisión final de F5 (H1, H3, H4, H7a, H7b, H8) | F5 · lote 6 | aceptado e integrado (2026-12-12, `980406d`; 1491 OK, 41 omitidas) | Ninguno |
-| E65 contrato `migration-check-v1` (T1 de F6) | F6 · lote 0 | en curso (Codex) | Recoger y auditar |
-| E66 `personal:` en `rastro.yml` (T2 de F6) | F6 · lote 0 | en curso (Codex) | Recoger y auditar |
-| E67 `action.yml` compuesta (T3 de F6) | F6 · lote 0 | en curso (Codex) | Recoger y auditar |
+| E65 contrato `migration-check-v1` (T1 de F6) | F6 · lote 0 | auditado (H1 menor) | Propietario: decidir |
+| E66 `personal:` en `rastro.yml` (T2 de F6) | F6 · lote 0 | auditado | Propietario: decidir |
+| E67 `action.yml` compuesta (T3 de F6) | F6 · lote 0 | auditado | Propietario: decidir |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
