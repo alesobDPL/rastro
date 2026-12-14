@@ -1,0 +1,456 @@
+{
+  "$defs": {
+    "Category": {
+      "enum": [
+        "identifier",
+        "contact",
+        "location",
+        "financial",
+        "sensitive",
+        "minors"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "Classification": {
+      "enum": [
+        "unclassified",
+        "declared_personal",
+        "marked_not_personal"
+      ],
+      "title": "Classification",
+      "type": "string"
+    },
+    "ColumnOperation": {
+      "enum": [
+        "create_table",
+        "add_column",
+        "rename_column"
+      ],
+      "title": "ColumnOperation",
+      "type": "string"
+    },
+    "ConfigRef": {
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "title": "File Name",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "personal_entries": {
+          "minimum": 0,
+          "title": "Personal Entries",
+          "type": "integer"
+        },
+        "not_personal_marks": {
+          "minimum": 0,
+          "title": "Not Personal Marks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_name",
+        "sha256",
+        "personal_entries",
+        "not_personal_marks"
+      ],
+      "title": "ConfigRef",
+      "type": "object"
+    },
+    "Dialect": {
+      "enum": [
+        "postgres",
+        "mysql"
+      ],
+      "title": "Dialect",
+      "type": "string"
+    },
+    "FailOn": {
+      "enum": [
+        "none",
+        "sensitive",
+        "personal"
+      ],
+      "title": "FailOn",
+      "type": "string"
+    },
+    "FileStatus": {
+      "enum": [
+        "analyzed",
+        "skipped_symlink",
+        "skipped_too_large",
+        "skipped_encoding",
+        "unreadable",
+        "skipped_limit"
+      ],
+      "title": "FileStatus",
+      "type": "string"
+    },
+    "MigrationColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "schema": {
+          "title": "Schema",
+          "type": "string"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "column": {
+          "title": "Column",
+          "type": "string"
+        },
+        "data_type": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Data Type"
+        },
+        "operation": {
+          "$ref": "#/$defs/ColumnOperation"
+        },
+        "status": {
+          "enum": [
+            "personal",
+            "ambiguous"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "sensitive": {
+          "title": "Sensitive",
+          "type": "boolean"
+        },
+        "categories": {
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "subcategories": {
+          "items": {
+            "$ref": "#/$defs/SensitiveSubcategory"
+          },
+          "title": "Subcategories",
+          "type": "array"
+        },
+        "rule_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Rule Ids",
+          "type": "array"
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification"
+        },
+        "declared_category": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Category"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "classified_in_this_pr": {
+          "title": "Classified In This Pr",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "schema",
+        "table",
+        "column",
+        "data_type",
+        "operation",
+        "status",
+        "sensitive",
+        "categories",
+        "subcategories",
+        "rule_ids",
+        "classification",
+        "declared_category",
+        "classified_in_this_pr"
+      ],
+      "title": "MigrationColumn",
+      "type": "object"
+    },
+    "MigrationFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/FileStatus"
+        },
+        "statements": {
+          "minimum": 0,
+          "title": "Statements",
+          "type": "integer"
+        },
+        "unrecognized": {
+          "items": {
+            "$ref": "#/$defs/Unrecognized"
+          },
+          "title": "Unrecognized",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "statements",
+        "unrecognized"
+      ],
+      "title": "MigrationFile",
+      "type": "object"
+    },
+    "MigrationSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "dialect": {
+          "$ref": "#/$defs/Dialect"
+        },
+        "default_schema": {
+          "title": "Default Schema",
+          "type": "string"
+        },
+        "fail_on": {
+          "$ref": "#/$defs/FailOn"
+        },
+        "include": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Include",
+          "type": "array"
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "base_config_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Config Sha256"
+        }
+      },
+      "required": [
+        "dialect",
+        "default_schema",
+        "fail_on",
+        "include",
+        "config",
+        "base_config_sha256"
+      ],
+      "title": "MigrationSettings",
+      "type": "object"
+    },
+    "MigrationSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "minimum": 0,
+          "title": "Files",
+          "type": "integer"
+        },
+        "analyzed_files": {
+          "minimum": 0,
+          "title": "Analyzed Files",
+          "type": "integer"
+        },
+        "columns_seen": {
+          "minimum": 0,
+          "title": "Columns Seen",
+          "type": "integer"
+        },
+        "personal": {
+          "minimum": 0,
+          "title": "Personal",
+          "type": "integer"
+        },
+        "sensitive": {
+          "minimum": 0,
+          "title": "Sensitive",
+          "type": "integer"
+        },
+        "ambiguous": {
+          "minimum": 0,
+          "title": "Ambiguous",
+          "type": "integer"
+        },
+        "unclassified": {
+          "minimum": 0,
+          "title": "Unclassified",
+          "type": "integer"
+        },
+        "unclassified_sensitive": {
+          "minimum": 0,
+          "title": "Unclassified Sensitive",
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        }
+      },
+      "required": [
+        "files",
+        "analyzed_files",
+        "columns_seen",
+        "personal",
+        "sensitive",
+        "ambiguous",
+        "unclassified",
+        "unclassified_sensitive",
+        "outcome"
+      ],
+      "title": "MigrationSummary",
+      "type": "object"
+    },
+    "Outcome": {
+      "enum": [
+        "pass",
+        "warn",
+        "fail"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "SensitiveSubcategory": {
+      "enum": [
+        "health",
+        "biometric",
+        "ethnic_origin",
+        "beliefs",
+        "sexual_orientation",
+        "political_affiliation",
+        "union_affiliation"
+      ],
+      "title": "SensitiveSubcategory",
+      "type": "string"
+    },
+    "Unrecognized": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/UnrecognizedKind"
+        }
+      },
+      "required": [
+        "line",
+        "kind"
+      ],
+      "title": "Unrecognized",
+      "type": "object"
+    },
+    "UnrecognizedKind": {
+      "enum": [
+        "create_as",
+        "create_like",
+        "partition_of",
+        "delimiter",
+        "unparsed"
+      ],
+      "title": "UnrecognizedKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "rastro_version": {
+      "title": "Rastro Version",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "settings": {
+      "$ref": "#/$defs/MigrationSettings"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/MigrationFile"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "columns": {
+      "items": {
+        "$ref": "#/$defs/MigrationColumn"
+      },
+      "title": "Columns",
+      "type": "array"
+    },
+    "summary": {
+      "$ref": "#/$defs/MigrationSummary"
+    }
+  },
+  "required": [
+    "schema_version",
+    "rastro_version",
+    "started_at",
+    "finished_at",
+    "settings",
+    "files",
+    "columns",
+    "summary"
+  ],
+  "title": "MigrationCheck",
+  "type": "object"
+}
