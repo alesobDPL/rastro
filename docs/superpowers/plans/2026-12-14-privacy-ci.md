@@ -166,7 +166,7 @@ Al revisar cada lote, Claude mira primero:
      En `env:`, `RASTRO_PYTHON: ${{ steps.setup.outputs.python-path }}`.
   3. `id: rastro`, `shell: bash`, `run: "$RUNNER_TEMP/rastro-venv/bin/python" -I -m rastro.ci.github`. En `env:` van todos los inputs mapeados como `INPUT_FAIL_ON`, `INPUT_DIALECT`, `INPUT_DEFAULT_SCHEMA`, `INPUT_INCLUDE`, `INPUT_CONFIG`, `INPUT_COMMENT` e `INPUT_GITHUB_TOKEN` (DP6).
 - El SHA de `setup-python` lo pone el encargo: Sonnet lo resuelve antes con `git ls-remote` sobre la última etiqueta v5 y lo escribe con el comentario de versión. Codex no lo inventa.
-  - Cambio **Propuesto** (2026-12-14, Sonnet): usar `v7.1.0` (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`), la última publicada, en lugar de v5, porque v5 corre sobre Node 20, obsoleto en GitHub Actions. v7.1.0 usa Node 24 y conserva `update-environment` y `python-path`. Se decide al autorizar el lote 0.
+  - Cambio **Aprobado** el 2026-12-14 (propuesto por Sonnet): usar `v7.1.0` (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`), la última publicada, en lugar de v5, porque v5 corre sobre Node 20, obsoleto en GitHub Actions. v7.1.0 usa Node 24 y conserva `update-environment` y `python-path`.
 
 **Criterios de aceptación** (la prueba carga el YAML con `yaml.safe_load`):
 - Ningún `run:` contiene `${{`. Esto es más estricto que §9, que solo prohíbe `${{ github.event` y `${{ inputs`. Las expresiones solo aparecen en `env:` y `with:`.
