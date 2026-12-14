@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -14,7 +15,7 @@ from time import monotonic
 
 import pytest
 
-from rastro.code.runner import RULES_DIR, _count_errors
+from rastro.code.runner import MIN_SEMGREP_VERSION, RULES_DIR, _count_errors
 
 
 def find_semgrep():
@@ -242,13 +243,42 @@ def write_parse_targets(probe):
     write_bytes(probe.targets / "roto.py", b'x = "abc\nlogger.info(y)\n')
 
 
+def version_is_supported(output: bytes) -> bool:
+    version = output.strip()
+    if not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return False
+
+    parts = tuple(part.lstrip(b"0") or b"0" for part in version.split(b"."))
+    minimum = tuple(str(part).encode("ascii") for part in MIN_SEMGREP_VERSION)
+    # La longitud y los dígitos preservan el orden numérico sin el límite de int().
+    parts_key = tuple((len(part), part) for part in parts)
+    minimum_key = tuple((len(part), part) for part in minimum)
+    return parts[0] in (b"0", b"1") and parts_key >= minimum_key
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (b"1.188.0\n", True),
+        (b"1.189.0\n", True),
+        (b"1.200.5", True),
+        (b"1.187.9", False),
+        (b"2.0.0", False),
+        (b"", False),
+        (b"semgrep 1.188.0", False),
+    ],
+)
+def test_version_is_supported(output, expected):
+    assert version_is_supported(output) is expected
+
+
 def test_p01_version(probe):
     completed = probe.run("--version", timeout=60)
     code = completed.returncode
-    has_expected_version = b"1.188.0" in completed.stdout
-    print(f"P1 código={code}, contiene 1.188.0={has_expected_version}")
+    supported = version_is_supported(completed.stdout)
+    print(f"P1 código={code}, versión soportada={supported}")
     assert code == 0, "Revisar el arranque de Semgrep"
-    assert has_expected_version, "Revisar la versión de Semgrep instalada"
+    assert supported, "Revisar la versión de Semgrep instalada"
 
 
 def test_p02_scan_flags_and_json(probe):
