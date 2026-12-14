@@ -2,7 +2,7 @@
 
 [Volver a planes](README.md) · [Spec](../specs/2026-12-14-privacy-ci-design.md)
 
-Estado: **Propuesto** (borrador del arquitecto, 2026-12-14). Pendiente de aprobación del propietario. El spec está **Aprobado** el 2026-12-14 con D1–D18; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto.
+Estado: **Aprobado** el 2026-12-14 por el propietario (borrador del arquitecto del mismo día), con DP1–DP18. DN1 y DN2 siguen **Pendientes**. El spec está **Aprobado** el 2026-12-14 con D1–D18; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto.
 
 - **Objetivo:** `rastro check-migrations` lee migraciones `.sql`, clasifica por nombre las columnas que se crean, agregan o renombran, y una composite action comenta en el PR y deja el check en verde o en rojo según `fail-on`.
 - **Arquitectura:** paquete `rastro.migrations` sin red ni git (lector SQL, recolección de archivos, clasificación, contrato v1, Markdown, anotaciones, subcomando), y `rastro.ci.github` como única pieza que llama a git (subproceso sin shell) y a la API de GitHub (`urllib`). `action.yml` es delgada: instala rastro desde su propio commit y llama a `python -I -m rastro.ci.github`.
@@ -166,6 +166,7 @@ Al revisar cada lote, Claude mira primero:
      En `env:`, `RASTRO_PYTHON: ${{ steps.setup.outputs.python-path }}`.
   3. `id: rastro`, `shell: bash`, `run: "$RUNNER_TEMP/rastro-venv/bin/python" -I -m rastro.ci.github`. En `env:` van todos los inputs mapeados como `INPUT_FAIL_ON`, `INPUT_DIALECT`, `INPUT_DEFAULT_SCHEMA`, `INPUT_INCLUDE`, `INPUT_CONFIG`, `INPUT_COMMENT` e `INPUT_GITHUB_TOKEN` (DP6).
 - El SHA de `setup-python` lo pone el encargo: Sonnet lo resuelve antes con `git ls-remote` sobre la última etiqueta v5 y lo escribe con el comentario de versión. Codex no lo inventa.
+  - Cambio **Propuesto** (2026-12-14, Sonnet): usar `v7.1.0` (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`), la última publicada, en lugar de v5, porque v5 corre sobre Node 20, obsoleto en GitHub Actions. v7.1.0 usa Node 24 y conserva `update-environment` y `python-path`. Se decide al autorizar el lote 0.
 
 **Criterios de aceptación** (la prueba carga el YAML con `yaml.safe_load`):
 - Ningún `run:` contiene `${{`. Esto es más estricto que §9, que solo prohíbe `${{ github.event` y `${{ inputs`. Las expresiones solo aparecen en `env:` y `with:`.
@@ -554,7 +555,7 @@ Además, una prueba de **literales centinela**:
 
 ## Decisiones del plan
 
-Todas son margen del arquitecto (Opus), **Propuestas**. Ninguna cambia D1–D18.
+Todas son margen del arquitecto (Opus), **Aprobadas** con el plan el 2026-12-14. Ninguna cambia D1–D18.
 
 - **DP1 · `DELIMITER` (mysql):** la línea `DELIMITER x` registra un `delimiter` con su línea. Se ignora el texto hasta una línea `DELIMITER ;` (sin distinguir mayúsculas), y después el análisis sigue normal. Si no hay cierre, se ignora el resto del archivo.
 - **DP2 · Alcance del lector:**
