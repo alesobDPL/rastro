@@ -1,5 +1,6 @@
+import re
 from collections.abc import Hashable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -9,6 +10,7 @@ import yaml
 from pydantic import ConfigDict, Field, ValidationError, field_validator
 
 from rastro.models import (
+    Category,
     ConfigSettings,
     Dismissal,
     DismissalScope,
@@ -32,11 +34,34 @@ class MarkEntry(_ContractModel):
     marked_at: date | None = None
 
 
+class PersonalEntry(_ContractModel):
+    model_config = ConfigDict(strict=True)
+
+    schema_name: str = Field(alias="schema", min_length=1)
+    table: str = Field(min_length=1)
+    column: str = Field(min_length=1)
+    category: Category
+    reason: _MarkReason
+    marked_by: str | None = Field(default=None, max_length=100)
+    marked_at: date | None = None
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def parse_category(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return Category(value)
+            except ValueError:
+                raise ValueError("categoría no válida.") from None
+        return value
+
+
 class RastroConfig(_ContractModel):
     model_config = ConfigDict(strict=True)
 
     version: Literal[1]
     not_personal: list[MarkEntry] = Field(default_factory=list)
+    personal: list[PersonalEntry] = Field(default_factory=list)
 
     @field_validator("version", mode="before")
     @classmethod
@@ -52,6 +77,14 @@ class LoadedConfig:
     sha256: str
     config: RastroConfig
     duplicates: list[int]
+    personal_duplicates: list[int] = field(default_factory=list)
+
+
+@dataclass
+class ConfigKeys:
+    personal: dict[tuple[str, str, str], PersonalEntry]
+    column_marks: set[tuple[str, str, str]]
+    table_marks: set[tuple[str, str]]
 
 
 class ConfigError(Exception):
@@ -103,16 +136,23 @@ def _validate_config(document: object) -> RastroConfig:
         location = error.errors(include_input=False, include_context=False)[0]["loc"]
         if location == ("version",):
             message = "version debe ser 1."
-        elif len(location) >= 2 and location[0] == "not_personal" and isinstance(location[1], int):
-            message = f"la entrada {location[1] + 1} de not_personal no es válida."
+        elif (
+            len(location) >= 2
+            and location[0] in {"not_personal", "personal"}
+            and isinstance(location[1], int)
+        ):
+            entry = f"la entrada {location[1] + 1} de {location[0]}"
+            message = f"{entry} no es válida."
             if location[2:] == ("reason",):
-                message = (
-                    f"la entrada {location[1] + 1} de not_personal tiene un motivo vacío "
-                    "o de más de 200 caracteres."
-                )
+                message = f"{entry} tiene un motivo vacío o de más de 200 caracteres."
         else:
             message = "la configuración no es válida."
         raise ConfigError(f"rastro.yml: {message}") from None
+
+
+def _sanitize(value: str) -> str:
+    value = re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", value)
+    return f" {value}" if value.startswith("::") else value
 
 
 def load_config(path: Path) -> LoadedConfig:
@@ -133,7 +173,32 @@ def load_config(path: Path) -> LoadedConfig:
             duplicates.append(index)
         seen.add(key)
 
-    return LoadedConfig(path.name, sha256(raw).hexdigest(), config, duplicates)
+    seen_personal = set()
+    personal_duplicates = []
+    for index, entry in enumerate(config.personal, start=1):
+        key = (entry.schema_name, entry.table, entry.column)
+        if key in seen:
+            column = ".".join(_sanitize(part) for part in key)
+            raise ConfigError(
+                f"rastro.yml: la columna {column} está en personal y en not_personal."
+            )
+        if key in seen_personal:
+            personal_duplicates.append(index)
+        seen_personal.add(key)
+
+    return LoadedConfig(path.name, sha256(raw).hexdigest(), config, duplicates, personal_duplicates)
+
+
+def config_keys(loaded: LoadedConfig) -> ConfigKeys:
+    keys = ConfigKeys(personal={}, column_marks=set(), table_marks=set())
+    for entry in loaded.config.personal:
+        keys.personal.setdefault((entry.schema_name, entry.table, entry.column), entry)
+    for mark in loaded.config.not_personal:
+        if mark.column is None:
+            keys.table_marks.add((mark.schema_name, mark.table))
+        else:
+            keys.column_marks.add((mark.schema_name, mark.table, mark.column))
+    return keys
 
 
 def apply_marks(tables: list[Table], loaded: LoadedConfig) -> ConfigSettings:
