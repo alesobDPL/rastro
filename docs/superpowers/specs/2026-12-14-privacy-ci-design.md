@@ -2,7 +2,7 @@
 
 [Volver a specs](README.md) · [Hoja de ruta](../../hoja-de-ruta.md)
 
-Estado: **Propuesto** el 2026-12-14 (redactado por el subagente Opus). Las cuatro decisiones D1–D4 de §12 están **Aprobadas** por el propietario el 2026-12-14 («Sí, todas»). El resto del documento, incluidas las decisiones D5–D18, sigue **Propuesto** hasta que el propietario apruebe el spec. Revisión de Claude (2026-12-14), también **Propuesta**: Python aislado con `-I` en la action (D13), comentario cuando el propio PR clasifica columnas y base vacía si la rama base no tiene `rastro.yml` (§7.7, mitigación de R1).
+Estado: **Aprobado** por el propietario el 2026-12-14 («Sí, aprobar spec»), con las decisiones D1–D18 de §12. D1–D4 ya se habían aprobado ese día («Sí, todas»). Incluye las correcciones de la revisión de Claude del 2026-12-14: Python aislado con `-I` en la action (D13), comentario cuando el propio PR clasifica columnas y base vacía si la rama base no tiene `rastro.yml` (§7.7, mitigación de R1).
 
 ## 1. Intención
 
@@ -302,20 +302,20 @@ tests/migrations/  tests/ci/
 | D2  | `[CONTRATO]`  | `rastro.yml` gana la sección opcional `personal:` para declarar columnas personales clasificadas                                         | **Aprobado** 2026-12-14 (propietario)  |
 | D3  | `[CONTRATO]`  | Advertir o fallar se decide en el workflow: input `fail-on`, por defecto `none`                                                          | **Aprobado** 2026-12-14 (propietario)  |
 | D4  | `[ALCANCE]`   | Repo público aparte `rastro-demo`, creado por el propietario, más una prueba local de punta a punta con evento simulado                   | **Aprobado** 2026-12-14 (propietario)  |
-| D5  | `[MARGEN]`    | Enfoque A: subcomando y composite action propia, sin actions de terceros con token de escritura                                          | Propuesto                              |
-| D6  | `[MARGEN]`    | Lector SQL propio y acotado (§7.3), sin dependencia nueva                                                                                | Propuesto                              |
-| D7  | `[SEGURIDAD]` | Sin capa IA ni de patrones en CI                                                                                                          | Propuesto                              |
-| D8  | `[SEGURIDAD]` | Las salidas muestran solo identificadores, tipos normalizados y ruta:línea; nunca literales                                              | Propuesto                              |
-| D9  | `[MARGEN]`    | Las ambiguas se listan «por revisar» y nunca hacen fallar                                                                                | Propuesto                              |
-| D10 | `[CONTRATO]`  | Códigos de salida 0, 1, 2 y 3 (§7.2)                                                                                                     | Propuesto                              |
-| D11 | `[CONTRATO]`  | JSON `migration-check-v1` (§7.5)                                                                                                         | Propuesto                              |
-| D12 | `[SEGURIDAD]` | Escape del comentario y de las anotaciones (§7.5, §7.6)                                                                                  | Propuesto                              |
-| D13 | `[SEGURIDAD]` | Lógica de la action en Python (`rastro.ci.github`) ejecutado con `-I`, sin `gh`, `jq` ni interpolación `${{ }}` en `run:`; actions fijadas por SHA; permisos `contents: read` y `pull-requests: write`; un fallo al comentar no cambia el check | Propuesto                              |
-| D14 | `[CONTRATO]`  | `scan`, `scan-code` y `report` aceptan `personal:` sin usarla; el conflicto con `not_personal` es error                                   | Propuesto                              |
-| D15 | `[MARGEN]`    | Medición §7.9 informativa, sin umbral                                                                                                    | Propuesto                              |
-| D16 | `[MARGEN]`    | `--default-schema public` y `--dialect postgres` por defecto; identificadores sin comillas en minúsculas                                  | Propuesto                              |
-| D17 | `[MARGEN]`    | Clasificación por clave exacta `(schema, table, column)` y `--base-config` para «clasificada en este PR»                                  | Propuesto                              |
-| D18 | `[MARGEN]`    | Topes: 1 MiB por archivo, 500 archivos, 10 anotaciones, 60 000 caracteres de comentario, 10 páginas de comentarios                        | Propuesto                              |
+| D5  | `[MARGEN]`    | Enfoque A: subcomando y composite action propia, sin actions de terceros con token de escritura                                          | **Aprobado** 2026-12-14 (propietario)  |
+| D6  | `[MARGEN]`    | Lector SQL propio y acotado (§7.3), sin dependencia nueva                                                                                | **Aprobado** 2026-12-14 (propietario)  |
+| D7  | `[SEGURIDAD]` | Sin capa IA ni de patrones en CI                                                                                                          | **Aprobado** 2026-12-14 (propietario)  |
+| D8  | `[SEGURIDAD]` | Las salidas muestran solo identificadores, tipos normalizados y ruta:línea; nunca literales                                              | **Aprobado** 2026-12-14 (propietario)  |
+| D9  | `[MARGEN]`    | Las ambiguas se listan «por revisar» y nunca hacen fallar                                                                                | **Aprobado** 2026-12-14 (propietario)  |
+| D10 | `[CONTRATO]`  | Códigos de salida 0, 1, 2 y 3 (§7.2)                                                                                                     | **Aprobado** 2026-12-14 (propietario)  |
+| D11 | `[CONTRATO]`  | JSON `migration-check-v1` (§7.5)                                                                                                         | **Aprobado** 2026-12-14 (propietario)  |
+| D12 | `[SEGURIDAD]` | Escape del comentario y de las anotaciones (§7.5, §7.6)                                                                                  | **Aprobado** 2026-12-14 (propietario)  |
+| D13 | `[SEGURIDAD]` | Lógica de la action en Python (`rastro.ci.github`) ejecutado con `-I`, sin `gh`, `jq` ni interpolación `${{ }}` en `run:`; actions fijadas por SHA; permisos `contents: read` y `pull-requests: write`; un fallo al comentar no cambia el check | **Aprobado** 2026-12-14 (propietario)  |
+| D14 | `[CONTRATO]`  | `scan`, `scan-code` y `report` aceptan `personal:` sin usarla; el conflicto con `not_personal` es error                                   | **Aprobado** 2026-12-14 (propietario)  |
+| D15 | `[MARGEN]`    | Medición §7.9 informativa, sin umbral                                                                                                    | **Aprobado** 2026-12-14 (propietario)  |
+| D16 | `[MARGEN]`    | `--default-schema public` y `--dialect postgres` por defecto; identificadores sin comillas en minúsculas                                  | **Aprobado** 2026-12-14 (propietario)  |
+| D17 | `[MARGEN]`    | Clasificación por clave exacta `(schema, table, column)` y `--base-config` para «clasificada en este PR»                                  | **Aprobado** 2026-12-14 (propietario)  |
+| D18 | `[MARGEN]`    | Topes: 1 MiB por archivo, 500 archivos, 10 anotaciones, 60 000 caracteres de comentario, 10 páginas de comentarios                        | **Aprobado** 2026-12-14 (propietario)  |
 
 ## 13. Riesgos
 
