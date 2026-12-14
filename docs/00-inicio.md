@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas).
 - **Funcionalidad activa:** F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Rama `feat/privacy-ci` creada desde `main`.
-- **Lote en curso:** lote 1 de 5 (E68 lector SQL, E69 recolector de migraciones, E70 clasificación y política), encargos listos, sin lanzar.
+- **Lote en curso:** lote 1 de 5 (E68 lector SQL, E69 recolector de migraciones, E70 clasificación y política), lanzados a Codex el 2026-12-14.
 - **Último avance:** lote 0 (E65, E66, E67) aceptado e integrado en `feat/privacy-ci` el 2026-12-14 (`c58cd15`; suite completa 1593 OK, 43 omitidas). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** el propietario autoriza lanzar el lote 1 a Codex.
+- **Siguiente paso:** recoger y auditar las entregas de E68, E69 y E70.
 - **Pendiente del propietario:** fijar por SHA las acciones de la CI del repo en un cambio aparte, después de F6 (recomendado); publicar `main` con `action.yml` y crear el repo de demostración de F6 (se pedirá tras el lote 4 y la revisión final); publicar los commits de documentación que están solo en local; la licencia; R4 y R7; hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
 - **Última bitácora:** [2026-12-12-1800-cierre-f5-revision-final](privado/bitacora/2026-12-12-1800-cierre-f5-revision-final.md).
@@ -80,9 +80,9 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E65 contrato `migration-check-v1` (T1 de F6) | F6 · lote 0 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14; su hallazgo H1 se resuelve en E69) | — |
 | E66 `personal:` en `rastro.yml` (T2 de F6) | F6 · lote 0 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E67 `action.yml` compuesta (T3 de F6) | F6 · lote 0 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
-| E68 lector SQL (T4 de F6) | F6 · lote 1 | listo | Propietario: autorizar el lanzamiento |
-| E69 recolector de migraciones (T5 de F6) | F6 · lote 1 | listo | Propietario: autorizar el lanzamiento |
-| E70 clasificación y política (T6 de F6) | F6 · lote 1 | listo | Propietario: autorizar el lanzamiento |
+| E68 lector SQL (T4 de F6) | F6 · lote 1 | en curso (lanzado 2026-12-14) | Esperar a Codex |
+| E69 recolector de migraciones (T5 de F6) | F6 · lote 1 | en curso (lanzado 2026-12-14) | Esperar a Codex |
+| E70 clasificación y política (T6 de F6) | F6 · lote 1 | en curso (lanzado 2026-12-14) | Esperar a Codex |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
