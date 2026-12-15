@@ -57,8 +57,8 @@ def _matches_pattern(segments: list[str], pattern: str) -> bool:
 
 
 def matches_include(path: str, patterns: Sequence[str]) -> bool:
-    segments = path.split("/")
-    return any(_matches_pattern(segments, pattern) for pattern in patterns)
+    segments = path.lower().split("/")
+    return any(_matches_pattern(segments, pattern.lower()) for pattern in patterns)
 
 
 def _open_no_follow(path: str, flags: int) -> int:
