@@ -1,0 +1,7 @@
+version: 1
+personal:
+  - schema: public
+    table: mascotas
+    column: diagnostico_mascota
+    category: sensitive
+    reason: Diagnóstico clínico asociado al dueño de la mascota
