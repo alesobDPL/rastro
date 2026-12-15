@@ -155,7 +155,7 @@ Un solo texto sirve para el comentario y para `GITHUB_STEP_SUMMARY`.
 
 - Primera línea: el marcador oculto `<!-- rastro-privacy-ci -->`. Después, el título «Privacy CI · rastro», el resultado («Advertencia», «Falla por política `fail-on: sensitive`» o «Sin pendientes») y los conteos.
 - **Sin clasificar:** tabla con archivo:línea, tabla, columna, tipo, categoría y «sensible».
-- **Por revisar** (ambiguas): la misma tabla.
+- **Por revisar** (ambiguas sin clasificar): la misma tabla. Una ambigua ya clasificada no aparece aquí (precisado y aprobado el 2026-12-14).
 - **Clasificadas en este PR:** las columnas cuyo `personal:` o `not_personal` agrega el propio PR, para que quien revisa lo vea (mitigación del riesgo R1).
 - **Fragmento listo para pegar** en `rastro.yml`, con una entrada `personal:` por columna sin clasificar, la categoría detectada y `reason: "COMPLETAR"`.
 - Archivos omitidos y sentencias no reconocidas: conteo y ruta:línea, sin texto.
