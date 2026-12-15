@@ -164,7 +164,7 @@ def test_conflict_sanitizes_each_identifier(write_config):
         config.load_config(path)
 
     assert str(caught.value) == (
-        "rastro.yml: la columna  ::clínica?::error::.mas?cotas?.diag??? "
+        "rastro.yml: la columna > ::clínica?::error::.mas?cotas?.diag??? "
         "está en personal y en not_personal."
     )
 
