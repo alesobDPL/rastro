@@ -157,13 +157,26 @@ def test_annotation_with_no_detected_category():
     assert annotation.endswith("Columna por revisar: tenant.people.label (sin categoría).")
 
 
+def test_annotation_replaces_format_characters_in_properties_and_message():
+    chars = "\u202e\u200b"
+    column = make_column("email" + chars, table="people" + chars, path=f"m/{chars}.sql")
+    assert render_annotations(make_check([column])) == [
+        "::warning file=m/??.sql,line=4::Columna personal sin clasificar: "
+        "tenant.people??.email?? (contact)."
+    ]
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
         ("", ""),
-        ("::error::%0A\nvalue", " ::error::%0A?value"),
+        ("::error::%0A\nvalue", "> ::error::%0A?value"),
+        ("::error::x", "> ::error::x"),
+        ("  ::warning::x", ">   ::warning::x"),
+        ("\t::warning::x", "?::warning::x"),
+        ("\u202e\u200b\u2066\ufeff\U000e0001", "?????"),
         ("x::warning::@usuario", "x::warning::@usuario"),
-        (" ::", " ::"),
+        (" ::", ">  ::"),
         ("á 😀", "á 😀"),
         ("".join(map(chr, [*range(32), *range(127, 160)])), "?" * 65),
     ],

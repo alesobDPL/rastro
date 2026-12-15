@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from rastro.config import ConfigError, load_config
+from rastro.config import ConfigError, config_keys, load_config
 from rastro.migrations.annotations import render_annotations
 from rastro.migrations.check import build_check, exit_code, summary_line
 from rastro.migrations.files import PathError, collect_files, parse_files_from
@@ -85,7 +85,9 @@ def check_migrations(
         else:
             output.write_text(payload, encoding="utf-8")
         if markdown is not None:
-            markdown.write_text(render_markdown(check) + "\n", encoding="utf-8")
+            column_marks = config_keys(loaded).column_marks if loaded is not None else None
+            markdown.write_text(render_markdown(check, column_marks=column_marks) + "\n",
+                                encoding="utf-8")
         if github_annotations:
             for annotation in render_annotations(check):
                 typer.echo(annotation)

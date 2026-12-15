@@ -67,6 +67,20 @@ def test_base_config_comparison(demo, tmp_path):
     assert "Clasificadas en este PR" in markdown.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("options", [[], ["--config", "rastro.yml"], ["--no-config"]])
+def test_table_mark_in_markdown(monkeypatch, tmp_path, options):
+    monkeypatch.chdir(tmp_path)
+    Path("rastro.yml").write_text(
+        "version: 1\nnot_personal:\n  - schema: public\n    table: mascotas\n    reason: Prueba\n",
+        encoding="utf-8",
+    )
+    Path("001.sql").write_bytes(b"CREATE TABLE mascotas (diagnostico_mascota TEXT);")
+    result = invoke("001.sql", "--markdown", "check.md", *options)
+    assert result.exit_code == 0
+    markdown = Path("check.md").read_text(encoding="utf-8")
+    assert ("### Cubiertas por marca de tabla" in markdown) == ("--no-config" not in options)
+
+
 def test_literals_stay_private_across_all_outputs(monkeypatch, tmp_path):
     monkeypatch.chdir(FIXTURES / "privacy")
     output = tmp_path / "check.json"

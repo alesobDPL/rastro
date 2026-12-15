@@ -1,21 +1,23 @@
 from __future__ import annotations
 
-import re
+import unicodedata
 
 from rastro.migrations.models import Classification, MigrationCheck, Outcome
 from rastro.models import Status
 
-_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+def _replace_controls(value: str) -> str:
+    return "".join("?" if unicodedata.category(char) in {"Cc", "Cf"} else char for char in value)
 
 
 def sanitize_text(value: str) -> str:
-    value = _CONTROL_CHARACTERS.sub("?", value)
-    return f" {value}" if value.startswith("::") else value
+    value = _replace_controls(value)
+    return f"> {value}" if value.lstrip().startswith("::") else value
 
 
 def _escape_message(value: str) -> str:
     escaped = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    return _CONTROL_CHARACTERS.sub("?", escaped)
+    return _replace_controls(escaped)
 
 
 def _escape_property(value: str) -> str:

@@ -16,11 +16,11 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from rastro.config import ConfigError, LoadedConfig, load_config
+from rastro.config import ConfigError, LoadedConfig, config_keys, load_config
 from rastro.migrations.annotations import render_annotations, sanitize_text
 from rastro.migrations.check import build_check, exit_code
 from rastro.migrations.files import PathError, collect_files, parse_files_from
-from rastro.migrations.markdown import MARKER, render_markdown
+from rastro.migrations.markdown import MARKER, coverage_counts, render_markdown, table_mark_columns
 from rastro.migrations.models import Dialect, FailOn, MigrationCheck, Outcome
 from rastro.migrations.records import CheckOptions
 from rastro.migrations.sql_reader import read_sql
@@ -98,6 +98,12 @@ def _pr_config(root, relative):
 
 def _base_config(git, base, relative, temp) -> LoadedConfig | None:
     blob = f"{base}:{relative.as_posix()}"
+    kind = git(["git", "cat-file", "-t", blob])
+    if kind.returncode:
+        return None
+    if kind.stdout.strip() != b"blob":
+        print(_BASE_WARNING)
+        return None
     size = git(["git", "cat-file", "-s", blob])
     if size.returncode:
         return None
@@ -177,8 +183,13 @@ def _comment(opener, api_url, repository, number, token, markdown, create):
             if not isinstance(items, list):
                 raise ValueError
             for item in items:
-                if (item["user"]["login"] == author and item["body"].startswith(MARKER)
-                        and type(item["id"]) is int and item["id"] > 0):
+                if not isinstance(item, dict):
+                    continue
+                user, body = item.get("user"), item.get("body")
+                if (isinstance(user, dict) and isinstance(user.get("login"), str)
+                        and user["login"] == author and isinstance(body, str)
+                        and body.startswith(MARKER) and type(item.get("id")) is int
+                        and item["id"] > 0):
                     request("PATCH", f"{issues}/comments/{item['id']}")
                     return
             if len(items) < 100:
@@ -231,11 +242,15 @@ def _run(env, opener, run_git):
     read = partial(read_sql, dialect=options.dialect, default_schema=options.default_schema)
     check = build_check(files, read=read, options=options, config=config, base_config=base_config,
                         compare_with_base=True, started_at=started)
-    markdown = render_markdown(check)
+    column_marks = config_keys(config).column_marks if config is not None else None
+    markdown = render_markdown(check, column_marks=column_marks)
     _write_outputs(env, check, markdown, fork)
     if comment and not fork:
-        create = check.summary.outcome != Outcome.PASS or any(
-            column.classified_in_this_pr for column in check.columns
+        create = (
+            check.summary.outcome != Outcome.PASS
+            or any(column.classified_in_this_pr for column in check.columns)
+            or any(coverage_counts(check))
+            or bool(table_mark_columns(check, column_marks))
         )
         _comment(opener or build_opener(_NoRedirect()), api_url, repository, number,
                  env.get("INPUT_GITHUB_TOKEN", ""), markdown, create)
