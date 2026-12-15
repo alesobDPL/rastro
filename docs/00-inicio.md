@@ -6,11 +6,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas).
 - **Funcionalidad activa:** F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Rama `feat/privacy-ci` creada desde `main`.
-- **Lote en curso:** lote 4: E75 (README «Privacy CI», T11), entregado y auditado el 2026-12-15 (`102ae47`; pytest 1813 OK y 49 omitidas, `ruff` limpio). Recomendación: aceptar; dos hallazgos bajos se corrigen antes del merge a `main`.
-- **Último avance:** lote 3 completo e integrado en `feat/privacy-ci` el 2026-12-15: E73 (subcomando `check-migrations`) y E74 (action y prueba de punta a punta), **aceptados** por el propietario; punta `05ffe3d`, suite 1813 OK y 49 omitidas, `ruff` limpio, sin bases reales ni Linux. Antes, lote 2 (`fda3783`), lote 1 (`74c60b0`; con PostgreSQL y MySQL reales 1762 OK, 6 omitidas) y lote 0 (`c58cd15`). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
+- **Lote en curso:** ninguno. Lote 5 (correcciones de la revisión final) **Propuesto**: EA (señales de cobertura y comentario en el PR), EB (sentencias que el lector SQL ignora sin aviso) y después EC (README y CLI).
+- **Último avance:** E75 (README) **aceptado** e integrado el 2026-12-15 (`2f9b072`; 1813 OK, 49 omitidas, `ruff` limpio). [Revisión final de F6](privado/fases-y-pruebas/revision-final-privacy-ci.md) hecha (**Propuesto**): todavía no mergear. Antes, lote 3 completo e integrado el 2026-12-15: E73 (subcomando `check-migrations`) y E74 (action y prueba de punta a punta), **aceptados** por el propietario; punta `05ffe3d`, suite 1813 OK y 49 omitidas, `ruff` limpio, sin bases reales ni Linux. Antes, lote 2 (`fda3783`), lote 1 (`74c60b0`; con PostgreSQL y MySQL reales 1762 OK, 6 omitidas) y lote 0 (`c58cd15`). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** el propietario acepta o devuelve E75; si acepta, se integra en `feat/privacy-ci` y sigue la revisión final de F6.
-- **Para la revisión final de F6** (menores del lote 3 en la revisión de E73 y E74; límites de E68 fuera de la spec): una línea de `psql` como `\set` antes de `CREATE TABLE` hace ignorar esa sentencia; `CREATE GLOBAL/LOCAL TEMPORARY TABLE` se ignora sin aviso; `ALTER TABLE … ADD PARTITION` se lee como una columna `partition`.
+- **Siguiente paso:** el propietario responde las preguntas de la revisión final (cambios de spec y subida de `feat/privacy-ci` para correr las pruebas en Linux); después se redactan los encargos del lote 5.
+- **Antes del merge a `main`:** probar la action en un repo de demostración; la CI del repo no ejecuta los pasos de `action.yml`.
 - **Pendiente del propietario:** fijar por SHA las acciones de la CI del repo en un cambio aparte, después de F6 (recomendado); publicar `main` con `action.yml` y crear el repo de demostración de F6 (se pedirá tras el lote 4 y la revisión final); publicar los commits de documentación que están solo en local; la licencia; R4 y R7; hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
 - **Última bitácora:** [2026-12-12-1800-cierre-f5-revision-final](privado/bitacora/2026-12-12-1800-cierre-f5-revision-final.md).
@@ -88,7 +88,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E72 medición de `check-migrations` (T8 de F6) | F6 · lote 2 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E73 subcomando `check-migrations` (T9 de F6) | F6 · lote 3 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-15) | — |
 | E74 action de GitHub y prueba de punta a punta (T10 de F6) | F6 · lote 3 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-15) | — |
-| E75 README «Privacy CI» (T11 de F6) | F6 · lote 4 | entregado, auditado | aceptar o devolver (propietario) |
+| E75 README «Privacy CI» (T11 de F6) | F6 · lote 4 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-15) | — |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
