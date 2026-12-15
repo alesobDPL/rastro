@@ -385,7 +385,7 @@ Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, 
 
 ### Usar la action en un pull request
 
-La action todavía no está publicada en GitHub. En este ejemplo, `<owner>` representa al propietario del repositorio de la action y cada `<sha>` el SHA completo de la acción correspondiente. La action requiere un runner Linux porque ejecuta `bin/python` del entorno virtual que crea.
+En este ejemplo, sustituye `<sha>` por el SHA completo (40 caracteres) de un commit de `main` de `alesobDPL/rastro` y, para `actions/checkout`, por el SHA completo de la versión de `actions/checkout` que uses. Fija ambas actions por SHA para evitar que el workflow cambie de versión sin aviso al moverse una rama o una etiqueta. La action requiere un runner Linux porque ejecuta `bin/python` del entorno virtual que crea.
 
 El checkout necesita el historial para comparar las ramas. Usa `persist-credentials: false` porque la action comenta por HTTP con `github-token` y no usa las credenciales de Git del checkout. El permiso de escritura sobre pull requests permite actualizar el comentario.
 
@@ -400,7 +400,7 @@ jobs:
     steps:
       - uses: actions/checkout@<sha>
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: <owner>/rastro@<sha>
+      - uses: alesobDPL/rastro@<sha>
         with: { fail-on: sensitive }
 ```
 
