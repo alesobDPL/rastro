@@ -4,6 +4,15 @@
 
 Estado: **Aprobado** por el propietario el 2026-12-14 («Sí, aprobar spec»), con las decisiones D1–D18 de §12. D1–D4 ya se habían aprobado ese día («Sí, todas»). Incluye las correcciones de la revisión de Claude del 2026-12-14: Python aislado con `-I` en la action (D13), comentario cuando el propio PR clasifica columnas y base vacía si la rama base no tiene `rastro.yml` (§7.7, mitigación de R1).
 
+**Cambios del 2026-12-15:** el propietario los aprobó ese día («Sí, todo y subir»), tras la revisión final (`docs/privado/fases-y-pruebas/revision-final-privacy-ci.md`). Son las decisiones D19–D22 de §12:
+
+- encabezado con cobertura y comentario cuando hay omisiones (§7.6, §7.7);
+- sección «Cubiertas por marca de tabla» (§7.6);
+- §7.2 y §7.7 alineados con el código;
+- fijado de dependencias de la action, que pasa a F7 (§11).
+
+La coletilla en `warn`/`fail` (§7.6) y el comentario por la sección de marcas de tabla (§7.7) los aprobó el mismo día, en una respuesta posterior.
+
 ## 1. Intención
 
 Rastro inventaría los datos personales que una base **ya** guarda (F1–F4) y dónde se filtran desde el código (F5). F6 actúa **antes**: cuando un pull request agrega una columna con datos personales en una migración `.sql` y nadie la ha clasificado, un bot lo dice en el PR, y la verificación advierte o falla según lo que decida el repositorio.
@@ -99,7 +108,12 @@ rastro check-migrations [ARCHIVO.sql ...]
 - Sin archivos tras el filtro: JSON con `files: []`, resultado `pass` y código 0.
 - **Rutas:** relativas al directorio actual. Se rechazan (código 2) las rutas absolutas y las que salen del directorio con `..`. Los enlaces simbólicos no se siguen: el archivo se reporta como `skipped_symlink`. Se omiten, con estado propio, los archivos de más de 1 MiB (`skipped_too_large`), los que no son UTF-8 (`skipped_encoding`) y los que no se pueden leer (`unreadable`). Tope de 500 archivos: los demás cuentan como `skipped_limit`.
 - **Códigos de salida (D10):** `0` resultado `pass` o `warn`; `3` resultado `fail` por la política; `1` error de E/S al escribir las salidas; `2` uso inválido o `rastro.yml` inválido (mismos mensajes que `rastro scan`). Un archivo omitido no cambia el código; se informa.
-- Consola: una línea por stderr con los conteos («N columnas nuevas: X sin clasificar, Y por revisar»). Nada más, salvo `--github-annotations`, que escribe en stdout.
+- **Consola** (precisado y **Aprobado** el 2026-12-15, D21; describe el código actual):
+  - Por stderr, primero un aviso por cada entrada `personal:` repetida, con el texto `Aviso. Entrada personal repetida: entrada N`. `N` es la posición de la entrada en la lista `personal:`, empezando por 1.
+  - Se recorre primero el archivo de `--config` y después el de `--base-config`. El aviso no dice de cuál de los dos viene.
+  - Después va una línea con los conteos: «N columnas nuevas: X sin clasificar, Y por revisar.».
+  - Nada más, salvo `--github-annotations`, que escribe en stdout.
+  - Estos avisos de duplicados solo los emite la CLI: la action (`rastro.ci.github`) no los emite.
 
 ### 7.3 Lector SQL (D6)
 
@@ -153,10 +167,31 @@ Modelo Pydantic en `rastro.migrations.models`; el JSON Schema se regenera como l
 
 Un solo texto sirve para el comentario y para `GITHUB_STEP_SUMMARY`.
 
-- Primera línea: el marcador oculto `<!-- rastro-privacy-ci -->`. Después, el título «Privacy CI · rastro», el resultado («Advertencia», «Falla por política `fail-on: sensitive`» o «Sin pendientes») y los conteos.
+- Primera línea: el marcador oculto `<!-- rastro-privacy-ci -->`. Después, el título «Privacy CI · rastro», el resultado en negrita y los conteos.
+- **Resultado y cobertura** (**Aprobado** el 2026-12-15, D19):
+  - **Definiciones.** Sean `O` el número de archivos de `files[]` con `status` distinto de `analyzed` (incluido `skipped_limit`) y `U` la suma de `len(files[].unrecognized)`. La **coletilla de cobertura** son las partes con conteo mayor que 0, en este orden y unidas por « · » (espacio, punto medio, espacio):
+    - `1 archivo omitido` o `O archivos omitidos`;
+    - `1 sentencia no reconocida` o `U sentencias no reconocidas`.
+  - **Con `outcome = pass`:**
+    - si `O = 0` y `U = 0`, el resultado es «Sin pendientes», sin cambios;
+    - si no, el resultado es «Sin pendientes en lo analizado» seguido de « · » y la coletilla. Por ejemplo: «Sin pendientes en lo analizado · 2 archivos omitidos · 1 sentencia no reconocida».
+  - **Con `outcome = warn` o `fail`:** el texto es «Advertencia» o «Falla por política `fail-on: X`»; cuando `O + U > 0` se añade « · » y la coletilla, por ejemplo «Advertencia · 1 archivo omitido» (**Aprobado** el 2026-12-15).
+  - **Qué no cambia:** la línea de conteos y las secciones «Archivos omitidos» y «Sentencias no reconocidas», ni `outcome`, el código de salida o el JSON.
 - **Sin clasificar:** tabla con archivo:línea, tabla, columna, tipo, categoría y «sensible».
 - **Por revisar** (ambiguas sin clasificar): la misma tabla. Una ambigua ya clasificada no aparece aquí (precisado y aprobado el 2026-12-14).
 - **Clasificadas en este PR:** las columnas cuyo `personal:` o `not_personal` agrega el propio PR, para que quien revisa lo vea (mitigación del riesgo R1).
+- **Cubiertas por marca de tabla** (**Aprobado** el 2026-12-15, D20). Va después de «Clasificadas en este PR» y antes del fragmento YAML.
+  - **Filas.** Lleva las columnas de `columns[]` que cumplen las cuatro condiciones siguientes:
+    1. `status = personal` (las ambiguas no entran);
+    2. `classification = marked_not_personal`;
+    3. `classified_in_this_pr = false`, porque esas ya aparecen en «Clasificadas en este PR»;
+    4. `(schema, table, column)` no está entre las marcas de columna del `rastro.yml` usado (`--config` en la CLI, el del PR en la action).
+
+    Por la precedencia de §7.4 (`personal:` > marca de columna > marca de tabla), las que cumplen las cuatro son exactamente las clasificadas por una marca de **tabla**.
+  - **Contenido:** el título `### Cubiertas por marca de tabla`, después el texto fijo «Columnas que rastro detecta como personales en tablas marcadas como `not_personal`. Revisa que la marca de tabla siga siendo correcta.» y la misma tabla que «Sin clasificar» (archivo:línea, tabla, columna, tipo, categoría detectada y «sensible»).
+  - **Cuándo aparece:** solo si hay al menos una fila, como las demás secciones. Sin configuración (`--no-config` o sin `rastro.yml`) nunca aparece.
+  - **Tope:** entra en el recorte por filas igual que las demás tablas.
+  - **Qué no cambia:** `outcome`, el código de salida, las anotaciones ni el JSON. El Markdown necesita las claves del `rastro.yml` usado: `render_markdown` recibe opcionalmente las marcas de columna, o `ConfigKeys`. Si no las recibe, no muestra la sección.
 - **Fragmento listo para pegar** en `rastro.yml`, con una entrada `personal:` por columna sin clasificar, la categoría detectada y `reason: "COMPLETAR"`.
 - Archivos omitidos y sentencias no reconocidas: conteo y ruta:línea, sin texto.
 - Pie: versión de rastro y «Solo se leyeron nombres y tipos; ningún valor».
@@ -186,7 +221,17 @@ Composite, en la raíz del repo de rastro. Se usa como `uses: <owner>/rastro@<sh
   - Llama a `check-migrations` en proceso y escribe el JSON en `RUNNER_TEMP` y el Markdown en `GITHUB_STEP_SUMMARY`.
 - **Comentario:**
   - Solo si `comment` es verdadero y `pull_request.head.repo.full_name == GITHUB_REPOSITORY` (D1).
-  - Busca entre los comentarios del PR (paginando, máximo 10 páginas de 100) uno del usuario `github-actions[bot]` que empiece con el marcador. Si existe, lo edita (`PATCH`); si no existe, lo crea (`POST`) cuando el resultado no es `pass` o cuando hay columnas «Clasificadas en este PR». Con resultado `pass`, sin esas columnas y sin comentario previo, no comenta.
+  - **Autoría** (precisado y **Aprobado** el 2026-12-15, D21; describe el código actual):
+    - Primero pide `GET /user` con el token y toma `login`.
+    - Si la petición falla (HTTP, red o respuesta sin `login`), usa `github-actions[bot]` sin avisar. Con el `GITHUB_TOKEN` de Actions se espera que `/user` falle y se use `github-actions[bot]`. Esto no está verificado en un runner real: se comprueba en la demo (CA5). Con un token de usuario o de App se usa su propio login, para no duplicar comentarios.
+    - Después busca entre los comentarios del PR (paginando, máximo 10 páginas de 100) el primero de ese autor que empiece con el marcador. Si existe, lo edita (`PATCH`).
+  - **Creación** (**Aprobado** el 2026-12-15, D19). Si no existe comentario previo, lo crea (`POST`) cuando se cumple al menos una de estas condiciones:
+    1. el resultado no es `pass`;
+    2. hay columnas «Clasificadas en este PR»;
+    3. `O > 0` o `U > 0` (§7.6): hay archivos omitidos o sentencias no reconocidas.
+    4. la sección «Cubiertas por marca de tabla» (§7.6) tiene al menos una fila (**Aprobado** el 2026-12-15).
+
+    En cualquier otro caso no comenta.
   - Usa `urllib` de la biblioteca estándar contra `GITHUB_API_URL`. El token solo viaja en la cabecera `Authorization` y nunca se imprime.
   - Un error HTTP se informa como `::warning::No se pudo comentar en el PR (HTTP 403).`, solo con el código, y **no cambia** el resultado del check.
 - **Fork:** no se intenta comentar. El resumen dice «PR desde un fork: sin comentario (GitHub da token de solo lectura).».
@@ -266,11 +311,23 @@ tests/migrations/  tests/ci/
 - **Punta a punta local (D4):** sin Docker ni red externa. Se crea un repo git temporal con dos commits (la base y un PR con `diagnostico_mascota TEXT`) y un `GITHUB_EVENT_PATH` simulado, y se apunta `GITHUB_API_URL` a un servidor HTTP falso en `127.0.0.1`. Se comprueba:
   - el `POST` y, en una segunda corrida, el `PATCH`, ambos con el marcador;
   - que el resultado `pass` sin columnas clasificadas por el PR no crea comentario, y que con ellas sí lo crea, también si la base no tiene `rastro.yml`;
+  - **Agregado el 2026-12-15 (D19):** que un resultado `pass` con un archivo omitido (por ejemplo, de más de 1 MiB o en UTF-16) o con una sentencia no reconocida crea el comentario con el encabezado «Sin pendientes en lo analizado · …», y que el código de salida sigue siendo 0;
   - que un paquete `rastro/` y un `yaml.py` plantados en el repo del PR no se ejecutan;
   - el modo fork sin llamadas;
   - el código 3 con `fail-on: sensitive`;
   - el código 0 con `none`;
   - que el token no aparece en stdout, stderr ni en los archivos.
+- **Markdown de cobertura y marcas de tabla (agregado el 2026-12-15, D19–D20):**
+  - las cuatro combinaciones de `O` y `U` con `pass`, con los textos exactos y el singular y el plural;
+  - que `warn` y `fail` conservan su texto;
+  - para «Cubiertas por marca de tabla»:
+    - una columna personal en una tabla con marca de tabla en la base aparece en la sección;
+    - con una marca de columna no aparece;
+    - si la marca la agrega el PR, aparece solo en «Clasificadas en este PR»;
+    - una ambigua no aparece;
+    - sin configuración no hay sección;
+    - nada de esto cambia `outcome` ni el JSON;
+  - el escape (D12) de las filas nuevas.
 - `action.yml`: una prueba que lo carga como YAML y verifica que los `run:` no contienen `${{ github.event` ni `${{ inputs`, que toda invocación de Python lleva `-I` y que toda acción `uses:` está fijada por SHA de 40 caracteres.
 
 ## 10. Criterios de aceptación
@@ -293,6 +350,8 @@ tests/migrations/  tests/ci/
 - Se lee el contenido del *merge commit* que GitHub prepara para el PR, no la punta de la rama.
 - El autor del PR controla el workflow y `rastro.yml` de su rama (R1).
 - Sin comentario en forks (D1).
+- **Agregado el 2026-12-15 (D22).** La action instala rastro con `pip install "$GITHUB_ACTION_PATH"`. Ni las dependencias de `pyproject.toml` ni el backend de build (hatchling) tienen versión fijada ni hash. Cada ejecución resuelve las versiones del momento: es un riesgo de cadena de suministro. Fijarlas (lockfile con hashes o rueda publicada) queda para F7.
+- **Agregado el 2026-12-15.** El JSON `migration-check-v1` no distingue si una columna `marked_not_personal` lo está por una marca de columna o de tabla. Esa distinción solo se ve en el Markdown («Cubiertas por marca de tabla», D20).
 
 ## 12. Decisiones
 
@@ -316,6 +375,10 @@ tests/migrations/  tests/ci/
 | D16 | `[MARGEN]`    | `--default-schema public` y `--dialect postgres` por defecto; identificadores sin comillas en minúsculas                                  | **Aprobado** 2026-12-14 (propietario)  |
 | D17 | `[MARGEN]`    | Clasificación por clave exacta `(schema, table, column)` y `--base-config` para «clasificada en este PR»                                  | **Aprobado** 2026-12-14 (propietario)  |
 | D18 | `[MARGEN]`    | Topes: 1 MiB por archivo, 500 archivos, 10 anotaciones, 60 000 caracteres de comentario, 10 páginas de comentarios                        | **Aprobado** 2026-12-14 (propietario)  |
+| D19 | `[CONTRATO]`  | Con resultado `pass` y archivos omitidos o sentencias no reconocidas, el encabezado dice «Sin pendientes en lo analizado · …» con los conteos, y la action crea el comentario (§7.6, §7.7). No cambian `outcome`, el código de salida ni el JSON. La coletilla también va en `warn`/`fail` | **Aprobado** 2026-12-15 (propietario)  |
+| D20 | `[MARGEN]`    | Sección «Cubiertas por marca de tabla» para las columnas personales absorbidas por una marca `not_personal` de tabla (§7.6). No cambian `outcome`, el código de salida ni el JSON. Si la sección tiene filas, la action crea el comentario (§7.7) | **Aprobado** 2026-12-15 (propietario)  |
+| D21 | `[CONTRATO]`  | §7.2 (avisos de `personal:` repetida, uno por entrada) y §7.7 (autor del comentario según `GET /user`, con `github-actions[bot]` de respaldo) describen el código actual; sin cambios de código | **Aprobado** 2026-12-15 (propietario)  |
+| D22 | `[SEGURIDAD]` | El fijado de versiones de las dependencias que instala la action queda para F7 (§11)                                                     | **Aprobado** 2026-12-15 (propietario)  |
 
 ## 13. Riesgos
 
