@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import re
 import string
+import unicodedata
+from collections.abc import Collection
 
 from rastro.migrations.models import (
     Classification,
@@ -27,8 +29,21 @@ _CLASSIFICATION_LABELS = {
 }
 
 
+def _unicode_escape(char: str) -> str:
+    point = ord(char)
+    return f"\\u{point:04x}" if point <= 0xffff else f"\\U{point:08x}"
+
+
+def _escape_format_characters(value: str) -> str:
+    if value.isascii():
+        return value
+    return "".join(
+        _unicode_escape(char) if unicodedata.category(char) == "Cf" else char for char in value
+    )
+
+
 def _code(value: str) -> str:
-    return f"<code>{value.translate(_CODE_ESCAPE)}</code>"
+    return f"<code>{_escape_format_characters(value).translate(_CODE_ESCAPE)}</code>"
 
 
 def _location(path: str, line: int) -> str:
@@ -55,9 +70,9 @@ def _column_row(column: MigrationColumn, *, show_classification: bool = False) -
 
 
 def _yaml_string(value: str) -> str:
-    quoted = json.dumps(value, ensure_ascii=False)
+    quoted = _escape_format_characters(json.dumps(value, ensure_ascii=False))
     # YAML puede normalizar algunos saltos Unicode incluso entre comillas.
-    return _YAML_ESCAPE.sub(lambda match: f"\\u{ord(match[0]):04x}", quoted)
+    return _YAML_ESCAPE.sub(lambda match: _unicode_escape(match[0]), quoted)
 
 
 def _yaml_row(column: MigrationColumn, category: Category) -> str:
@@ -81,11 +96,14 @@ def _section(title: str, count: int, limit: int, body: str) -> str:
     return "\n\n".join(parts)
 
 
-def _table_section(title: str, headers: tuple[str, ...], rows: list[str], limit: int) -> str:
-    body = ""
+def _table_section(
+    title: str, headers: tuple[str, ...], rows: list[str], limit: int, *, description: str = ""
+) -> str:
+    body = description
     if rows and limit:
         header = "".join(f"<th>{cell}</th>" for cell in headers)
-        body = "<table>\n<tr>" + header + "</tr>\n" + "".join(rows[:limit]) + "</table>"
+        table = "<table>\n<tr>" + header + "</tr>\n" + "".join(rows[:limit]) + "</table>"
+        body = f"{description}\n\n{table}" if description else table
     return _section(title, len(rows), limit, body)
 
 
@@ -99,15 +117,45 @@ def _yaml_section(rows: list[str], limit: int) -> str:
     return _section("Fragmento listo para pegar en `rastro.yml`", len(rows), limit, body)
 
 
+def coverage_counts(check: MigrationCheck) -> tuple[int, int]:
+    return (
+        sum(file.status != FileStatus.ANALYZED for file in check.files),
+        sum(len(file.unrecognized) for file in check.files),
+    )
+
+
+def table_mark_columns(
+    check: MigrationCheck, column_marks: Collection[tuple[str, str, str]] | None,
+) -> list[MigrationColumn]:
+    if column_marks is None:
+        return []
+    return [
+        column for column in check.columns
+        if column.status == Status.PERSONAL
+        and column.classification == Classification.MARKED_NOT_PERSONAL
+        and not column.classified_in_this_pr
+        and (column.schema_name, column.table, column.column) not in column_marks
+    ]
+
+
 def _header(check: MigrationCheck) -> str:
     summary = check.summary
+    omitted, unrecognized = coverage_counts(check)
     if summary.outcome == Outcome.FAIL:
         policy = "personal" if check.settings.fail_on == FailOn.PERSONAL else "sensitive"
         result = f"Falla por política `fail-on: {policy}`"
     elif summary.outcome == Outcome.WARN:
         result = "Advertencia"
     else:
-        result = "Sin pendientes"
+        result = "Sin pendientes en lo analizado" if omitted or unrecognized else "Sin pendientes"
+
+    if omitted:
+        result += " · 1 archivo omitido" if omitted == 1 else f" · {omitted} archivos omitidos"
+    if unrecognized:
+        result += (
+            " · 1 sentencia no reconocida" if unrecognized == 1
+            else f" · {unrecognized} sentencias no reconocidas"
+        )
 
     return (
         f"{MARKER}\n\n## Privacy CI · rastro\n\n**{result}**\n\n"
@@ -119,7 +167,10 @@ def _header(check: MigrationCheck) -> str:
     )
 
 
-def render_markdown(check: MigrationCheck, *, max_chars: int = 60_000) -> str:
+def render_markdown(
+    check: MigrationCheck, *, column_marks: Collection[tuple[str, str, str]] | None = None,
+    max_chars: int = 60_000,
+) -> str:
     if max_chars < len(MARKER):
         return ""
 
@@ -154,6 +205,7 @@ def render_markdown(check: MigrationCheck, *, max_chars: int = 60_000) -> str:
         if category is not None:
             yaml_rows.append(_yaml_row(column, category))
 
+    covered = [_column_row(column) for column in table_mark_columns(check, column_marks)]
     omitted = [
         _table_row(_code(file.path)) for file in check.files if file.status != FileStatus.ANALYZED
     ]
@@ -174,6 +226,13 @@ def render_markdown(check: MigrationCheck, *, max_chars: int = 60_000) -> str:
                 classified,
                 row_limit,
             ),
+            _table_section(
+                "Cubiertas por marca de tabla", _COLUMN_HEADERS, covered, row_limit,
+                description=(
+                    "Columnas que rastro detecta como personales en tablas marcadas como "
+                    "`not_personal`. Revisa que la marca de tabla siga siendo correcta."
+                ),
+            ),
             _yaml_section(yaml_rows, row_limit),
             _table_section(f"Archivos omitidos ({len(omitted)})", ("Archivo",), omitted, row_limit),
             _table_section(
@@ -186,7 +245,8 @@ def render_markdown(check: MigrationCheck, *, max_chars: int = 60_000) -> str:
         )
         return "\n\n".join(section for section in sections if section)
 
-    limit = max(map(len, (unclassified, ambiguous, classified, yaml_rows, omitted, unrecognized)))
+    lists = (unclassified, ambiguous, classified, covered, yaml_rows, omitted, unrecognized)
+    limit = max(map(len, lists))
     full = render(limit)
     if len(full) <= max_chars:
         return full

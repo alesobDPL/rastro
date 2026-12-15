@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -6,7 +7,7 @@ import pytest
 import yaml
 
 from rastro.config import RastroConfig
-from rastro.migrations.markdown import MARKER, render_markdown
+from rastro.migrations.markdown import MARKER, coverage_counts, render_markdown, table_mark_columns
 from rastro.migrations.models import (
     Classification,
     FileStatus,
@@ -118,10 +119,93 @@ def test_result_title_marker_and_footer_with_empty_sections(outcome, fail_on, re
 
     assert MARKER == "<!-- rastro-privacy-ci -->" == markdown.splitlines()[0]
     assert "Privacy CI · rastro" in markdown
-    assert result in markdown
+    assert f"**{result}**" in markdown.splitlines()
     assert "1.2.3" in markdown
     assert "Solo se leyeron nombres y tipos; ningún valor" in markdown
     assert "### " not in markdown
+
+
+@pytest.mark.parametrize(("outcome", "omitted", "unrecognized", "title"), [
+    ("pass", 0, 0, "Sin pendientes"),
+    ("pass", 1, 0, "Sin pendientes en lo analizado · 1 archivo omitido"),
+    ("pass", 0, 2, "Sin pendientes en lo analizado · 2 sentencias no reconocidas"),
+    ("pass", 2, 1, "Sin pendientes en lo analizado · 2 archivos omitidos"
+                   " · 1 sentencia no reconocida"),
+    ("warn", 1, 0, "Advertencia · 1 archivo omitido"),
+    ("fail", 0, 1, "Falla por política `fail-on: sensitive` · 1 sentencia no reconocida"),
+])
+def test_coverage_header(outcome, omitted, unrecognized, title):
+    files = [
+        MigrationFile(path=f"omitted_{n}.sql", status="skipped_limit", statements=0,
+                      unrecognized=[])
+        for n in range(omitted)
+    ] + [
+        MigrationFile(path=f"analyzed_{n}.sql", status="analyzed", statements=1,
+                      unrecognized=[Unrecognized(line=1, kind="unparsed")])
+        for n in range(unrecognized)
+    ]
+    check = make_check(files=files, outcome=outcome)
+    assert f"**{title}**" in render_markdown(check).splitlines()
+    assert coverage_counts(check) == (omitted, unrecognized)
+
+
+def test_table_mark_section_filters_and_escapes_columns():
+    def marked(name, **kwargs):
+        return make_column(column=name, classification=Classification.MARKED_NOT_PERSONAL, **kwargs)
+
+    covered = marked("covered@table")
+    check = make_check([
+        covered, marked("explicit_mark"), marked("new_mark", classified_in_this_pr=True),
+        marked("ambiguous", status=Status.AMBIGUOUS), make_column(),
+    ])
+    marks = {("tenant", "accounts", "explicit_mark")}
+    heading = "### Cubiertas por marca de tabla"
+    assert table_mark_columns(check, None) == []
+    assert heading not in render_markdown(check)
+    assert table_mark_columns(check, marks) == [covered]
+    before, section = render_markdown(check, column_marks=marks).split(heading)
+    section, _ = section.split("### Fragmento listo para pegar")
+    assert section.startswith(
+        "\n\nColumnas que rastro detecta como personales en tablas marcadas como `not_personal`. "
+        "Revisa que la marca de tabla siga siendo correcta.\n\n<table>"
+    )
+    assert "<code>new_mark</code>" in before.split("### Clasificadas en este PR")[1]
+    assert "<code>covered&#64;table</code>" in section and "<td>contact</td>" in section
+    for name in ("explicit_mark", "new_mark", "ambiguous", "email_address"):
+        assert name not in section
+
+
+def test_table_mark_section_row_limit():
+    columns = [
+        make_column(column=f"covered_{n}", classification=Classification.MARKED_NOT_PERSONAL)
+        for n in range(10)
+    ]
+    check = make_check(columns, outcome="pass")
+    full = render_markdown(check, column_marks=set())
+    assert full.count("<code>covered_") == 10
+    clipped = render_markdown(check, column_marks=set(), max_chars=len(full) - 1)
+    assert clipped.count("<code>covered_") == 9
+    assert "… y 1 más (ver el JSON del job)" in clipped
+
+
+def test_format_characters_visible_in_markdown_and_preserved_in_yaml_and_json():
+    chars = "\u202e\u200b\U000e0001\u00ad"
+    column = make_column(column="email" + chars, table="people" + chars, path=f"m/{chars}.sql")
+    check = make_check([column])
+    markdown = render_markdown(check)
+    assert all(char not in markdown for char in chars)
+    visible = "&#92;u202e&#92;u200b&#92;U000e0001&#92;u00ad"
+    assert f"<code>email{visible}</code>" in markdown
+    assert f"<code>tenant.people{visible}</code>" in markdown
+    assert f"<code>m&#47;{visible}.sql</code>" in markdown
+    _, fragment, _ = split_yaml(markdown)
+    entry, = yaml.safe_load(fragment)["personal"]
+    assert r"\u202e\u200b\U000e0001\u00ad" in fragment
+    assert (entry["table"], entry["column"]) == (column.table, column.column)
+    record, = json.loads(check.to_json())["columns"]
+    assert (record["path"], record["table"], record["column"]) == (
+        column.path, column.table, column.column,
+    )
 
 
 @pytest.mark.parametrize("classified_in_this_pr", [False, True])

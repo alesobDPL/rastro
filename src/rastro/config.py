@@ -1,4 +1,4 @@
-import re
+import unicodedata
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 from datetime import date
@@ -151,8 +151,8 @@ def _validate_config(document: object) -> RastroConfig:
 
 
 def _sanitize(value: str) -> str:
-    value = re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", value)
-    return f" {value}" if value.startswith("::") else value
+    value = "".join("?" if unicodedata.category(char) in {"Cc", "Cf"} else char for char in value)
+    return f"> {value}" if value.lstrip().startswith("::") else value
 
 
 def load_config(path: Path) -> LoadedConfig:

@@ -30,6 +30,7 @@ class Git:
     def __init__(self):
         self.base_exists = True
         self.config = None
+        self.config_type = b"blob\n"
         self.paths = b""
         self.calls = []
 
@@ -45,13 +46,17 @@ class Git:
             "--no-ext-diff", "--no-textconv", "--diff-filter=AMR", f"{BASE}...{HEAD}", "--",
         ]:
             output = self.paths
-        elif args in (["git", "cat-file", flag, BASE + ":rastro.yml"] for flag in ("-s", "blob")):
+        elif args[:2] == ["git", "cat-file"] and args[3:] == [BASE + ":rastro.yml"]:
             if self.config is None:
                 code = 1
+            elif args[2] == "-t":
+                output = self.config_type
             elif args[2] == "-s":
                 output = str(len(self.config)).encode()
-            else:
+            elif args[2] == "blob" and self.config_type.strip() == b"blob":
                 output = self.config
+            else:
+                code = 1
         else:
             pytest.fail(f"Argumentos git inesperados: {args}")
         return subprocess.CompletedProcess(args, code, output, b"detalle privado")
@@ -199,8 +204,62 @@ def test_base_classification_and_outputs(action, tmp_path, capsys, base):
         method, url, data = api.calls[-1]
         assert (method, url) == ("POST", f"/repos/{REPO.upper()}/issues/7/comments")
         assert "Clasificadas en este PR" in json.loads(data)["body"]
-    if base == b"version: privado":
-        assert BASE_WARNING in capsys.readouterr().out.splitlines()
+    assert (BASE_WARNING in capsys.readouterr().out.splitlines()) == (base is not None and not same)
+
+
+def test_non_blob_base_warns_and_uses_empty_base(action, tmp_path, capsys):
+    _, _, git, _, run = action
+    migration(git, tmp_path)
+    git.config_type = b"tree\n"
+    git.config = b""
+    assert run() == 0
+    assert BASE_WARNING in capsys.readouterr().out.splitlines()
+    report = json.loads((tmp_path / "rastro-migration-check.json").read_bytes())
+    assert report["settings"]["base_config_sha256"] is None
+    assert report["summary"]["outcome"] == "warn"
+    assert ["git", "cat-file", "blob", BASE + ":rastro.yml"] not in git.calls
+
+
+@pytest.mark.parametrize(("content", "expected"), [
+    ("SELECT 1;".encode("utf-16"), "Sin pendientes en lo analizado · 1 archivo omitido"),
+    (b"CREATE TABLE ;", "Sin pendientes en lo analizado · 1 sentencia no reconocida"),
+    (b"CREATE TABLE items (id INTEGER);", None),
+])
+def test_comment_creation_for_coverage_on_pass(action, tmp_path, content, expected):
+    _, _, git, api, run = action
+    git.paths = b"001.sql\0"
+    (tmp_path / "001.sql").write_bytes(content)
+    assert run() == 0
+    report = json.loads((tmp_path / "rastro-migration-check.json").read_bytes())
+    assert report["summary"]["outcome"] == "pass"
+    if expected is None:
+        assert [method for method, _, _ in api.calls] == ["GET", "GET"]
+    else:
+        if report["files"][0]["status"] == "analyzed":
+            assert report["files"][0]["unrecognized"] == [{"line": 1, "kind": "unparsed"}]
+        assert api.calls[-1][:2] == ("POST", f"/repos/{REPO.upper()}/issues/7/comments")
+        assert f"**{expected}**" in json.loads(api.calls[-1][2])["body"]
+
+
+@pytest.mark.parametrize("scope", ["table", "column"])
+def test_comment_creation_for_existing_mark(action, tmp_path, scope):
+    _, _, git, api, run = action
+    migration(git, tmp_path)
+    config = ("version: 1\nnot_personal:\n  - schema: public\n"
+              "    table: mascotas\n    reason: Prueba\n")
+    if scope == "column":
+        config += "    column: diagnostico_mascota\n"
+    git.config = config.encode()
+    (tmp_path / "rastro.yml").write_bytes(git.config)
+    assert run() == 0
+    report = json.loads((tmp_path / "rastro-migration-check.json").read_bytes())
+    assert report["summary"]["outcome"] == "pass"
+    assert report["columns"][0]["classified_in_this_pr"] is False
+    if scope == "table":
+        assert api.calls[-1][0] == "POST"
+        assert "### Cubiertas por marca de tabla" in json.loads(api.calls[-1][2])["body"]
+    else:
+        assert [method for method, _, _ in api.calls] == ["GET", "GET"]
 
 
 @pytest.mark.parametrize("repo", [None, {"full_name": "otro/ejemplo"}])
@@ -245,6 +304,20 @@ def test_page_limit_and_no_comment_on_pass(action):
     api.pages[11] = [comment("mi-bot", 2)]
     assert run() == 0
     assert [call[0] for call in api.calls] == ["GET"] * 11
+
+
+def test_edit_skips_comments_without_author_or_text(action, capsys):
+    _, _, _, api, run = action
+    api.pages[1] = [
+        {"user": None, "body": None, "id": 1},
+        {"user": {}, "body": MARKER, "id": 2},
+        {"user": {"login": 42}, "body": MARKER, "id": 3},
+        {"user": {"login": "mi-bot"}, "body": None, "id": 4},
+        comment("mi-bot", 5),
+    ]
+    assert run() == 0
+    assert api.calls[-1][:2] == ("PATCH", f"/repos/{REPO.upper()}/issues/comments/5")
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize(("error", "detail"), [(403, "HTTP 403"), (302, "HTTP 302"),

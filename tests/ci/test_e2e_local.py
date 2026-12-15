@@ -174,3 +174,10 @@ def test_local_pull_request(tmp_path, api_server):
     head = commit("Solo README")
     run(0, "pass")
     assert [method for method, _, _ in calls] == ["GET", "GET"]
+
+    base = head
+    (repo / "migrations" / "002.sql").write_text(SQL, encoding="utf-16")
+    head = commit("Migración en UTF-16")
+    run(0, "pass")
+    assert calls[-1][:2] == ("POST", COMMENTS)
+    assert "**Sin pendientes en lo analizado · 1 archivo omitido**" in calls[-1][2]
