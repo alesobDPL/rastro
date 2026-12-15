@@ -14,7 +14,8 @@ def sanitize_text(value: str) -> str:
 
 
 def _escape_message(value: str) -> str:
-    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    escaped = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return _CONTROL_CHARACTERS.sub("?", escaped)
 
 
 def _escape_property(value: str) -> str:

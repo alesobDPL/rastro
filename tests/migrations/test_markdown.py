@@ -124,6 +124,23 @@ def test_result_title_marker_and_footer_with_empty_sections(outcome, fail_on, re
     assert "### " not in markdown
 
 
+@pytest.mark.parametrize("classified_in_this_pr", [False, True])
+def test_classified_ambiguous_column_is_not_pending(classified_in_this_pr):
+    column = make_column(
+        column="possible_data",
+        status=Status.AMBIGUOUS,
+        classification=Classification.MARKED_NOT_PERSONAL,
+        classified_in_this_pr=classified_in_this_pr,
+    )
+
+    markdown = render_markdown(make_check([column], outcome="pass"))
+
+    assert "Sin pendientes" in markdown
+    assert "### Por revisar" not in markdown
+    assert ("### Clasificadas en este PR" in markdown) == classified_in_this_pr
+    assert markdown.count("<code>possible_data</code>") == int(classified_in_this_pr)
+
+
 def test_sections_counts_and_paste_ready_config():
     columns = [
         make_column(categories=[Category.FINANCIAL, Category.CONTACT]),

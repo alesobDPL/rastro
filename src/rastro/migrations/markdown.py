@@ -134,22 +134,25 @@ def render_markdown(check: MigrationCheck, *, max_chars: int = 60_000) -> str:
 
     unclassified, ambiguous, classified, yaml_rows = [], [], [], []
     for column in check.columns:
-        if column.status == Status.AMBIGUOUS:
-            ambiguous.append(_column_row(column))
-        elif column.classification == Classification.UNCLASSIFIED:
-            unclassified.append(_column_row(column))
-            category = (
-                Category.SENSITIVE
-                if column.sensitive
-                else next(
-                    (category for category in Category if category in column.categories),
-                    None,
-                )
-            )
-            if category is not None:
-                yaml_rows.append(_yaml_row(column, category))
         if column.classified_in_this_pr:
             classified.append(_column_row(column, show_classification=True))
+        if column.classification != Classification.UNCLASSIFIED:
+            continue
+        if column.status == Status.AMBIGUOUS:
+            ambiguous.append(_column_row(column))
+            continue
+
+        unclassified.append(_column_row(column))
+        category = (
+            Category.SENSITIVE
+            if column.sensitive
+            else next(
+                (category for category in Category if category in column.categories),
+                None,
+            )
+        )
+        if category is not None:
+            yaml_rows.append(_yaml_row(column, category))
 
     omitted = [
         _table_row(_code(file.path)) for file in check.files if file.status != FileStatus.ANALYZED

@@ -140,6 +140,16 @@ def test_workflow_command_escapes_properties_and_message_separately():
     assert "\n" not in annotation and "\r" not in annotation
 
 
+def test_annotation_replaces_other_controls_in_path_and_identifier():
+    controls = "\x1b\x00\x7f\x85\t"
+    column = make_column(f"email{controls}\r\n%", path=f"migrations/a{controls}:b,\r\n%.sql")
+
+    assert render_annotations(make_check([column])) == [
+        "::warning file=migrations/a?????%3Ab%2C%0D%0A%25.sql,line=4::"
+        "Columna personal sin clasificar: tenant.people.email?????%0D%0A%25 (contact)."
+    ]
+
+
 def test_annotation_with_no_detected_category():
     check = make_check([make_column("label", status=Status.AMBIGUOUS, categories=[])])
 
