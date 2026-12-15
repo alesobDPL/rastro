@@ -8,6 +8,7 @@ from rastro.migrations.models import ColumnOperation, Dialect, UnrecognizedKind
 from rastro.migrations.records import ExtractedColumn, ReadResult, UnrecognizedStatement
 
 _NEWLINE = re.compile(r"\r\n?|\n")
+_PSQL_COMMAND = re.compile(r"[^\S\r\n]*\\")
 _DELIMITER = re.compile(r"[^\S\r\n]*delimiter[^\S\r\n]+(?=\S)", re.IGNORECASE | re.ASCII)
 _RESET_DELIMITER = re.compile(r"[^\S\r\n]*;[^\S\r\n]*")
 _DOLLAR = re.compile(r"\$(?:[^\W\d][\w]*)?\$")
@@ -15,12 +16,13 @@ _NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _MYSQL_QUOTE_ESCAPE = re.compile(r'\\(.)|""', re.DOTALL)
 
-_TABLE_MODIFIERS = {"temp", "temporary", "unlogged"}
+_TABLE_MODIFIERS = {"temp", "temporary", "unlogged", "global", "local"}
 _CONSTRAINTS = {
     "constraint", "primary", "foreign", "unique", "check", "exclude",
     "index", "key", "fulltext", "spatial",
 }
 _RENAME_OBJECTS = {"to", "as", "constraint", "index", "key"}
+_ADD_NON_COLUMNS = _CONSTRAINTS | {"partition"}
 _TYPE_END = {
     "not", "null", "default", "constraint", "primary", "references", "check", "unique",
     "generated", "collate", "comment", "auto_increment", "on", "as", "stored", "virtual",
@@ -102,14 +104,19 @@ def _tokens(text: str, dialect: Dialect) -> Iterator[_Token]:
         char = text[i]
         end = i + 1
         token = None
+        line_start = i == 0 or text[i - 1] in "\r\n"
         directive = (
             _DELIMITER.match(text, i)
-            if mysql and at_boundary and (i == 0 or text[i - 1] in "\r\n")
+            if mysql and at_boundary and line_start
             else None
         )
         if directive:
             token = _Token("delimiter", line)
             end = _after_delimiter(text, directive.end())
+        elif postgres and line_start and (command := _PSQL_COMMAND.match(text, i)):
+            token = _Token(";", line)
+            newline = _NEWLINE.search(text, command.end())
+            end = newline.end() if newline else len(text)
         elif char.isspace():
             if text.startswith("\r\n", i):
                 end += 1
@@ -119,7 +126,7 @@ def _tokens(text: str, dialect: Dialect) -> Iterator[_Token]:
         elif text.startswith("/*", i):
             end = _comment_end(text, i, nested=postgres)
             if end is None:
-                yield _Token("broken_comment", line)
+                yield _Token("broken", line)
                 return
         elif char in "'\"" or (mysql and char == "`") or (
             postgres and char in "eE" and text.startswith("'", i + 1)
@@ -167,11 +174,8 @@ def _statements(text: str, dialect: Dialect) -> Iterator[tuple[list[_Token], boo
                 tokens = []
             if token.kind == "delimiter":
                 yield [token], True
-        elif token.kind in {"broken", "broken_comment"}:
-            if not tokens and token.kind == "broken":
-                tokens.append(token)
-            if tokens:
-                yield tokens, False
+        elif token.kind == "broken":
+            yield tokens or [token], False
             return
         else:
             tokens.append(token)
@@ -336,7 +340,7 @@ class _StatementReader:
             target = self._skip(start + 1, "column")
             explicit_column = target != start + 1
             if word == "add":
-                if not explicit_column and self._word(target) in _CONSTRAINTS:
+                if not explicit_column and self._word(target) in _ADD_NON_COLUMNS:
                     continue
                 if self._word(target) == "if":
                     after_if = self._skip(target, "if", "not", "exists")
@@ -361,18 +365,24 @@ class _StatementReader:
         return columns
 
     def read(self, complete: bool) -> tuple[list[ExtractedColumn], UnrecognizedKind | None]:
+        if not complete:
+            return [], UnrecognizedKind.UNPARSED
         if self._kind(0) == "delimiter":
             return [], UnrecognizedKind.DELIMITER
         create = self._word(0) == "create"
-        if create:
-            index = 2 if self._word(1) in _TABLE_MODIFIERS else 1
-        elif self._word(0) == "alter":
-            index = 1
-        else:
+        if not create and self._word(0) != "alter":
             return [], None
-        if self._word(index) != "table":
+        if self._word(1) == "publication" or (not create and self._word(1) == "extension"):
             return [], None
-        if not complete:
+        index = 1
+        unknown_modifier = False
+        while (word := self._word(index)) and word != "table":
+            if word not in _TABLE_MODIFIERS:
+                unknown_modifier = True
+            index += 1
+        if word != "table":
+            return [], None
+        if unknown_modifier:
             raise _ParseError
 
         self._match_groups()

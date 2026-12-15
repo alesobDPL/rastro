@@ -174,6 +174,36 @@ def test_lexical_regions(dialect, sql, column):
     ), ())
 
 
+def test_psql_metacommands_separate_statements():
+    sql = (
+        "  \\set x 1\r\nCREATE TABLE t (email text)\r\n"
+        "\t\\connect db\rCREATE TABLE u (phone text);\n\\g"
+    )
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(2, (
+        ExtractedColumn(2, 'public', 't', 'email', 'text', True, CREATE),
+        ExtractedColumn(4, 'public', 'u', 'phone', 'text', True, CREATE),
+    ), ())
+
+
+@pytest.mark.parametrize('sql', [
+    "SELECT 'begin\n\\set x 1\nend'",
+    'SELECT "begin\n\\set x 1\nend"',
+    'DO $tag$begin\n\\set x 1\nend$tag$',
+    'SELECT /* begin\n\\set x 1\nend */ 1',
+    'SELECT 1 \\g',
+    'SELECT 1\n/* comment */ \\g',
+])
+def test_psql_backslash_outside_command_position(sql):
+    # Sin punto y coma, el CREATE sigue formando parte del SELECT o DO anterior.
+    sql += '\nCREATE TABLE t (x int);'
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(1, (), ())
+
+
+def test_mysql_backslash_keeps_statement_open():
+    sql = '\\set x 1\nCREATE TABLE t (email text);'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(1, (), ())
+
+
 @pytest.mark.parametrize('dialect', [PG, MY])
 @pytest.mark.parametrize('ending', ["'", '/*', '"'])
 def test_unterminated_region_stops_at_eof(dialect, ending):
@@ -181,8 +211,24 @@ def test_unterminated_region_stops_at_eof(dialect, ending):
     assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(
         2, (), (UnrecognizedStatement(3, UNPARSED),)
     )
-    sql = f'INSERT INTO z VALUES ({ending};\nCREATE TABLE z (x text);'
-    assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(1, (), ())
+    sql = f'CREATE TABLE t (x int);\n\nINSERT INTO z\nVALUES ({ending};\nCREATE TABLE z (x text);'
+    assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(2, (
+        ExtractedColumn(1, 'public', 't', 'x', 'int', False, CREATE),
+    ), (UnrecognizedStatement(3, UNPARSED),))
+
+
+@pytest.mark.parametrize(('dialect', 'sql', 'line'), [
+    (PG, "\n  'open", 2),
+    (PG, '\n/* a /* b */', 2),
+    (PG, '\nDO\n$tag$open', 2),
+    (PG, '\n"open', 2),
+    (MY, '\n/* open', 2),
+    (MY, 'ALTER TABLE\n`open', 1),
+])
+def test_unterminated_token_reports_one_statement(dialect, sql, line):
+    assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(
+        1, (), (UnrecognizedStatement(line, UNPARSED),)
+    )
 
 
 def test_unterminated_dollar_quote_stops_at_eof():
@@ -214,6 +260,48 @@ def test_mysql_delimiter_word_inside_a_definition():
     ), ())
 
 
+@pytest.mark.parametrize('modifiers', ['GLOBAL TEMPORARY', 'LOCAL TEMP', 'UNLOGGED LOCAL TEMP'])
+def test_combined_create_modifiers(modifiers):
+    sql = f'CREATE {modifiers} TABLE t (email text);'
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(1, (
+        ExtractedColumn(1, 'public', 't', 'email', 'text', True, CREATE),
+    ), ())
+
+
+@pytest.mark.parametrize('prefix', [
+    'CREATE OR REPLACE', 'CREATE FOREIGN', 'CREATE EXTERNAL', 'CREATE SCHEMA s CREATE',
+    'ALTER FOREIGN',
+])
+def test_unknown_table_modifier(prefix):
+    sql = f'\n{prefix} TABLE t (email text);'
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(
+        1, (), (UnrecognizedStatement(2, UNPARSED),)
+    )
+
+
+@pytest.mark.parametrize('sql', [
+    'CREATE INDEX i ON t (a)', 'CREATE UNIQUE INDEX i ON t (a)',
+    'CREATE FUNCTION f() RETURNS TABLE (a int) AS $$SELECT 1$$',
+    'CREATE VIEW v AS SELECT 1', 'ALTER INDEX i RENAME TO j', 'ALTER SEQUENCE s RESTART',
+    'CREATE PUBLICATION p FOR TABLE t', 'ALTER PUBLICATION p ADD TABLE t',
+    'ALTER EXTENSION e ADD TABLE t', 'CREATE VIEW "table" AS SELECT 1',
+    'CREATE VIEW s.v AS TABLE t', "CREATE VIEW v AS SELECT 'x', TABLE t",
+])
+def test_ignored_ddl(sql):
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(1, (), ())
+
+
+@pytest.mark.parametrize('dialect', [PG, MY])
+def test_add_partition_and_explicit_partition_column(dialect):
+    sql = (
+        'ALTER TABLE t ADD PARTITION (PARTITION p1 VALUES LESS THAN (10));\n'
+        'ALTER TABLE t ADD COLUMN partition int;'
+    )
+    assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(2, (
+        ExtractedColumn(2, 'public', 't', 'partition', 'int', False, ADD),
+    ), ())
+
+
 @pytest.mark.parametrize('dialect', [PG, MY])
 def test_alter_supported_and_ignored_actions(dialect):
     sql = (
@@ -230,6 +318,7 @@ def test_alter_supported_and_ignored_actions(dialect):
 
 @pytest.mark.parametrize('dialect', [PG, MY])
 def test_literal_sentinels(dialect, capsys):
+    metacommand = "\\set x 'CENTINELA_11'" if dialect == PG else ''
     dollar_or_mysql_string = (
         '$safe$CENTINELA_6; CREATE TABLE z (secret text)$safe$' if dialect == PG else
         r'"$safe$CENTINELA_6; \"; CREATE TABLE z (secret text)$safe$"'
@@ -244,7 +333,8 @@ def test_literal_sentinels(dialect, capsys):
         '  f text DEFAULT ARRAY[centinela_8, centinela_9],\n'
         '  g enum(789324));\n'
         "COMMENT ON COLUMN t.a IS 'CENTINELA_4';\n"
-        "CREATE TABLE otro (x int DEFAULT 'CENTINELA_10; CREATE TABLE z (secret text);"
+        f"{metacommand}\n"
+        "CREATE TABLE otro (x int DEFAULT 'CENTINELA_10; CREATE TABLE z (secret text); CENTINELA_12"
     )
     result = read_sql(sql, dialect=dialect, default_schema='public')
     output = repr(result) + dumps(asdict(result)) + ''.join(capsys.readouterr())
@@ -255,7 +345,7 @@ def test_literal_sentinels(dialect, capsys):
         ('a', 'text'), ('b', 'int'), ('c', 'enum(…)'), ('d', 'text'),
         ('e', 'enum(…)'), ('f', 'text'), ('g', 'enum(…)'),
     ]
-    assert result.unrecognized == (UnrecognizedStatement(10, UNPARSED),)
+    assert result.unrecognized == (UnrecognizedStatement(11, UNPARSED),)
 
 
 @pytest.mark.parametrize('dialect', [PG, MY])
