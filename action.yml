@@ -1,0 +1,63 @@
+name: Rastro Privacy CI
+description: Comprueba la clasificación de datos personales en las migraciones SQL de un pull request.
+
+inputs:
+  fail-on:
+    description: Nivel de política que hace fallar la comprobación.
+    default: 'none'
+  dialect:
+    description: Dialecto SQL de las migraciones.
+    default: 'postgres'
+  default-schema:
+    description: Esquema predeterminado para tablas sin esquema explícito.
+    default: 'public'
+  include:
+    description: Patrones glob de las migraciones que se deben comprobar, uno por línea.
+    default: '**/*.sql'
+  config:
+    description: Ruta del archivo de configuración de rastro.
+    default: 'rastro.yml'
+  comment:
+    description: Habilita los comentarios en pull requests del mismo repositorio.
+    default: 'true'
+  github-token:
+    description: Token de GitHub para publicar o editar el comentario.
+    default: ${{ github.token }}
+
+outputs:
+  outcome:
+    description: Resultado de la comprobación de la política.
+    value: ${{ steps.rastro.outputs.outcome }}
+  unclassified:
+    description: Número de columnas sin clasificar.
+    value: ${{ steps.rastro.outputs.unclassified }}
+  json-path:
+    description: Ruta del informe JSON generado por la comprobación.
+    value: ${{ steps.rastro.outputs.json-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: '3.12'
+        update-environment: false
+    - shell: bash
+      env:
+        RASTRO_PYTHON: ${{ steps.setup.outputs.python-path }}
+      run: |
+        set -euo pipefail
+        "$RASTRO_PYTHON" -I -m venv "$RUNNER_TEMP/rastro-venv"
+        "$RUNNER_TEMP/rastro-venv/bin/python" -I -m pip install --disable-pip-version-check --no-input "$GITHUB_ACTION_PATH"
+    - id: rastro
+      shell: bash
+      env:
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_DIALECT: ${{ inputs.dialect }}
+        INPUT_DEFAULT_SCHEMA: ${{ inputs.default-schema }}
+        INPUT_INCLUDE: ${{ inputs.include }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: '"$RUNNER_TEMP/rastro-venv/bin/python" -I -m rastro.ci.github'

@@ -22,6 +22,7 @@ from rastro.llm.client import LLMCallError
 from rastro.llm.layer import BudgetExceeded, LLMOptions
 from rastro.llm.openai_client import MissingExtra, MissingKey, make_openai_client
 from rastro.llm.prompt import SYSTEM_PROMPT
+from rastro.migrations.command import check_migrations
 from rastro.report.command import report
 from rastro.scanner import ScanRequest, run_scan
 
@@ -61,9 +62,18 @@ class _ScanCodeCommand(TyperCommand):
             _exit_with_error("Argumentos inválidos. Consulta rastro scan-code --help.", 2)
 
 
+class _CheckMigrationsCommand(TyperCommand):
+    def parse_args(self, ctx: typer.Context, args: list[str]) -> list[str]:
+        try:
+            return super().parse_args(ctx, args)
+        except UsageError:
+            _exit_with_error("Argumentos inválidos. Consulta rastro check-migrations --help.", 2)
+
+
 app = typer.Typer(pretty_exceptions_enable=False)
 app.command()(report)
 app.command("scan-code", cls=_ScanCodeCommand)(scan_code)
+app.command("check-migrations", cls=_CheckMigrationsCommand)(check_migrations)
 
 
 @app.callback()

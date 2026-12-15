@@ -10,3 +10,12 @@ not_personal:
   - schema: taller
     table: moldes  # sin column: toda la tabla
     reason: "Inventario de moldes"
+
+personal:
+  - schema: clinica
+    table: mascotas
+    column: diagnostico_mascota
+    category: sensitive  # identifier | contact | location | financial | sensitive | minors
+    reason: "Diagnóstico veterinario"
+    marked_by: equipo-datos  # opcional
+    marked_at: 2026-12-14  # opcional
