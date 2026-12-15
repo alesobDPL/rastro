@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) está en desarrollo en la rama `feat/escaneo-codigo`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) está en desarrollo en la rama `feat/privacy-ci`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -13,6 +13,7 @@ Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos p
 - Escribe un reporte JSON donde los valores quedan enmascarados (contrato v4, [esquema](schemas/scan-v4.schema.json)).
 - Incluye un dataset sintético etiquetado y un evaluador para medir la calidad de la detección con precisión y exhaustividad.
 - Con `rastro scan-code`, busca posibles fugas de datos personales en llamadas a logs y SDK de analítica en Python, JavaScript y TypeScript.
+- Con [Privacy CI](#privacy-ci), revisa las migraciones SQL y señala las columnas personales que aún requieren clasificación.
 
 ## Instalación
 
@@ -324,6 +325,133 @@ En la línea del hallazgo, agrega `# nosemgrep: rastro.python.logging` en Python
 - Dentro de un repositorio Git, analiza los archivos versionados y los no versionados, y omite los que ignora `.gitignore`.
 - Para excluir otras rutas, usa `--exclude`.
 
+## Privacy CI
+
+Antes de integrar una migración `.sql`, puedes comprobar si agrega o renombra columnas que requieren una decisión en `rastro.yml`. Rastro aplica sus reglas solo a los nombres y tipos del esquema. No ejecuta el SQL, no se conecta a ninguna base de datos y no toma muestras de valores. Los literales de la migración quedan fuera de los informes y las anotaciones.
+
+### Revisar una migración en local
+
+```powershell
+rastro check-migrations migraciones/crear_fichas.sql --fail-on sensitive -o revision.json --markdown revision.md
+```
+
+Pasa uno o varios archivos con rutas relativas al directorio actual. La CLI trabaja sin red y sin invocar Git. Por defecto escribe el JSON en la salida estándar y el resumen de conteos en la salida de errores.
+
+| Opción | Uso |
+| --- | --- |
+| `--files-from LISTA` | Añade a los archivos posicionales las rutas de una lista separada por NUL, como la que produce `git diff --name-only -z`. |
+| `--include GLOB` | Filtra ambas fuentes por ruta relativa. Se puede repetir. El patrón por defecto, `**/*.sql`, incluye la raíz. |
+| `--dialect` | Admite `postgres` (por defecto) y `mysql`. |
+| `--default-schema NOMBRE` | Asigna este esquema a las tablas sin esquema explícito. Por defecto, `public`. |
+| `--config RUTA`, `--no-config` | Elige un archivo de configuración o desactiva su lectura. Las opciones son excluyentes. Si omites ambas, se usa el `rastro.yml` del directorio actual si existe. |
+| `--base-config RUTA` | Compara las marcas con la configuración de la rama base para mostrar las clasificaciones añadidas en el PR. |
+| `--fail-on` | Selecciona la política de la tabla siguiente. Por defecto, `none`. |
+| `-o SALIDA.json` | Guarda el informe `migration-check-v1` en un archivo. |
+| `--markdown SALIDA.md` | Escribe además un resumen en Markdown. |
+| `--github-annotations` | Emite anotaciones de GitHub por la salida estándar. Requiere `-o` para que el JSON vaya a un archivo. |
+
+**Política y códigos de salida.** Una columna queda pendiente si las reglas la consideran personal o ambigua y carece de una entrada aplicable en `rastro.yml`.
+
+| `fail-on` | Resultado |
+| --- | --- |
+| `none` | `warn` si hay pendientes. |
+| `sensitive` | `fail` si queda alguna columna personal sensible sin clasificar. Con otros pendientes, `warn`. |
+| `personal` | `fail` si queda cualquier columna personal sin clasificar. Si solo quedan ambiguas, `warn`. |
+
+Las tres políticas dan `pass` si no hay pendientes, incluso si el filtro deja la lista de archivos vacía. Una ambigua por sí sola nunca bloquea el check.
+
+| Código | Significado |
+| --- | --- |
+| `0` | Revisión completada con `pass` o `warn`. |
+| `1` | Error de E/S al escribir la salida. |
+| `2` | Uso, ruta o configuración inválidos. También se devuelve si no se puede leer la lista de `--files-from`. |
+| `3` | La política seleccionada dio `fail`. |
+
+### Clasificar una columna en rastro.yml
+
+Usa `personal:` para declarar una columna por su esquema, tabla y nombre exactos. Indica la categoría y el motivo. No escribas datos personales en `reason` ni en `marked_by`.
+
+```yaml
+version: 1
+personal:
+  - schema: public
+    table: fichas
+    column: diagnostico
+    category: sensitive
+    reason: "Registra información de salud"
+```
+
+Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, `sensitive` y `minors`. Puedes añadir `marked_by` y `marked_at` (fecha YAML sin comillas). Para un falso positivo, usa `not_personal`. Una declaración `personal` prevalece sobre una marca `not_personal` de toda la tabla. Declarar la misma columna en ambas secciones es un error de configuración (código 2). Repetir una entrada en `personal:` genera un aviso. Hay un ejemplo de ambas secciones en [rastro.example.yml](rastro.example.yml).
+
+### Usar la action en un pull request
+
+La action todavía no está publicada en GitHub. En este ejemplo, `<owner>` representa al propietario del repositorio de la action y cada `<sha>` el SHA completo de la acción correspondiente. El checkout necesita el historial para comparar las ramas. El permiso de escritura sobre pull requests permite actualizar el comentario.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  privacy-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+        with: { fetch-depth: 0 }
+      - uses: <owner>/rastro@<sha>
+        with: { fail-on: sensitive }
+```
+
+| Input | Por defecto | Uso |
+| --- | --- | --- |
+| `fail-on` | `none` | Aplica la misma política que la CLI. |
+| `dialect` | `postgres` | Dialecto del SQL (`postgres` o `mysql`). |
+| `default-schema` | `public` | Esquema de las tablas sin prefijo. |
+| `include` | `**/*.sql` | Patrones de rutas, uno por línea. |
+| `config` | `rastro.yml` | Ruta relativa dentro del repositorio, sin `..`, guion inicial ni enlaces simbólicos. |
+| `comment` | `true` | Con `false` se desactiva el comentario. |
+| `github-token` | `${{ github.token }}` | Token para crear o actualizar el comentario. |
+
+El output `outcome` indica el resultado de la política (`pass`, `warn` o `fail`). `unclassified` cuenta las columnas personales o ambiguas sin clasificar. `json-path` contiene la ruta al informe completo (`$RUNNER_TEMP/rastro-migration-check.json`).
+
+La action selecciona las migraciones añadidas, modificadas o renombradas en el PR y compara la configuración con la de la rama base. El resumen del job muestra las columnas sin clasificar, las ambiguas por revisar y las **«Clasificadas en este PR»**. Incluye archivo y línea y propone entradas de `rastro.yml` para completar. Si falta la configuración base, se compara con una vacía. Si es inválida o supera 1 MiB, también se usa una base vacía y se emite un aviso.
+
+En un PR del mismo repositorio, la action actualiza su comentario anterior. Busca el más antiguo de su autor con el marcador de Privacy CI entre un máximo de 10 páginas de 100 comentarios. Si no lo encuentra, crea uno cuando hay un `warn`, un `fail` o clasificaciones nuevas en el PR. Con un token propio de GitHub App puede quedar un comentario por ejecución. Un error al comentar genera un aviso y conserva el resultado del check. **En PR desde forks no se publica comentario**. El resumen del job, las anotaciones, los tres outputs y el código de salida siguen disponibles.
+
+Marca `privacy-ci` como **check obligatorio** en la protección de la rama y exige revisión de CODEOWNERS para `.github/` y `rastro.yml`. Quien abre el PR controla su workflow y su configuración, así que puede desactivar la comprobación o clasificar sus propias columnas. Revisa «Clasificadas en este PR» antes de aprobarlo.
+
+### Límites de Privacy CI
+
+- Un nombre opaco como `campo_7 TEXT` puede ocultar datos personales. El lector reconoce definiciones de columnas en `CREATE TABLE` y operaciones como `ADD COLUMN` o `RENAME COLUMN` en `ALTER TABLE`. Su cobertura de la sintaxis de cada versión es parcial. Las sentencias que se registran como no reconocidas se cuentan sin reproducir su texto.
+- Con el checkout del ejemplo se lee el *merge commit* que GitHub prepara para el PR. Si se modifica una migración antigua, se revisa el archivo completo y pueden reaparecer pendientes de líneas anteriores. Cada aparición se informa por separado, sin reconstruir el esquema final.
+- Rastro pasa a minúsculas los identificadores sin comillas en ambos dialectos. En MySQL, la distinción de mayúsculas en nombres de tabla depende del sistema. Escribe las marcas en minúsculas para esos identificadores.
+- Se rechazan rutas absolutas y rutas que salen del directorio de trabajo. El análisis admite hasta 500 archivos y 1 MiB por archivo. El informe identifica los que exceden esos topes (`skipped_limit`, `skipped_too_large`), los enlaces simbólicos (`skipped_symlink`), los archivos que no son UTF-8 (`skipped_encoding`) y los ilegibles (`unreadable`). Una omisión por sí sola no cambia el código de salida.
+- El Markdown se limita a 60 000 caracteres y recorta filas si hace falta. Se emiten hasta 10 anotaciones. Consulta el JSON para ver el detalle completo.
+
+### Medición frente a rastro scan
+
+```powershell
+python -m eval.evaluate_migrations eval/dataset/labels.csv
+```
+
+El evaluador genera migraciones `CREATE TABLE` a partir de los esquemas sintéticos de `dev` y `holdout` y compara el resultado con las etiquetas. Solo el estado `personal` cuenta como detección. TP y TN son aciertos en columnas personales y no personales, respectivamente. FP y FN son falsos positivos y falsos negativos.
+
+| Privacy CI | TP | FP | FN | TN | Ambiguas |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| dev (280 columnas) | 77 | 2 | 35 | 166 | 3 |
+| holdout (70 columnas) | 22 | 2 | 19 | 27 | 0 |
+
+En `dev`, los dos falsos positivos fueron `patente_camion_flotante` y `patente_unidad_movil`. Entre las 35 columnas personales que quedaron fuera están `entrada_auxiliar` y `documento_x`. Las tres ambiguas tenían etiqueta no personal. El evaluador lista los errores individuales solo para `dev`.
+
+| Conjunto | Herramienta (solo reglas) | Precisión | Exhaustividad (recall) | Recall en sensibles |
+| --- | --- | ---: | ---: | ---: |
+| dev | `check-migrations` | 0,9747 | 0,6875 | 0,4074 |
+| dev | `scan` | 0,978 | 0,777 | 0,407 |
+| holdout | `check-migrations` | 0,9167 | 0,5366 | 0,3214 |
+| holdout | `scan` | 0,923 | 0,585 | 0,321 |
+
+**Cómo leerlos con honestidad.** `check-migrations` solo ve nombres y tipos. `rastro scan` además examina una muestra de los valores y puede reconocer patrones que el nombre oculta. En `holdout`, Privacy CI acertó en 22 de las 24 columnas que señaló como personales, pero dejó sin detectar 19 de las 41 etiquetadas como personales. Ambos métodos reconocieron apenas un tercio de las sensibles. La medición usa solo 70 columnas sintéticas. Incluso con el check en verde, conviene revisar los archivos omitidos y las columnas cuyo nombre dice poco sobre su contenido.
+
 ## Límites conocidos de esta versión
 
 Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los mitiga, no los elimina:
@@ -338,6 +466,7 @@ Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los
 - **La capa de IA solo sube estados:** no corrige falsos positivos de las reglas, y puede equivocarse por el contexto de la tabla (por ejemplo, marcar como salud un número de días de internación).
 - **Enmascarado semántico, no garantía:** reduce lo que sale hacia OpenAI pero no lo elimina; ver «Capa de IA (opcional)».
 - **Sensibles:** incluso con IA, aproximadamente la mitad de las columnas sensibles del conjunto sellado quedó sin detectar.
+- Para la revisión de migraciones, consulta los [límites de Privacy CI](#límites-de-privacy-ci).
 
 ## Documentación
 
