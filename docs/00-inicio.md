@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas).
 - **Funcionalidad activa:** F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Rama `feat/privacy-ci` creada desde `main`.
-- **Lote en curso:** lote 2 (E71 Markdown y anotaciones, E72 medición §7.9): encargos listos, sin lanzar.
+- **Lote en curso:** lote 2 (E71 Markdown y anotaciones, E72 medición §7.9): lanzados a Codex el 2026-12-14, en curso.
 - **Último avance:** lote 1 (E68, E69, E70) **aceptado** por el propietario e integrado en `feat/privacy-ci` el 2026-12-14 (`74c60b0`; suite completa con PostgreSQL y MySQL reales 1762 OK, 6 omitidas, `ruff` limpio). Antes, lote 0 (E65, E66, E67; `c58cd15`). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** lanzar el lote 2 a Codex (requiere el sí del propietario).
+- **Siguiente paso:** recoger y auditar E71 y E72 cuando Codex entregue.
 - **Para la revisión final de F6** (límites de E68 fuera de la spec): una línea de `psql` como `\set` antes de `CREATE TABLE` hace ignorar esa sentencia; `CREATE GLOBAL/LOCAL TEMPORARY TABLE` se ignora sin aviso; `ALTER TABLE … ADD PARTITION` se lee como una columna `partition`.
 - **Pendiente del propietario:** fijar por SHA las acciones de la CI del repo en un cambio aparte, después de F6 (recomendado); publicar `main` con `action.yml` y crear el repo de demostración de F6 (se pedirá tras el lote 4 y la revisión final); publicar los commits de documentación que están solo en local; la licencia; R4 y R7; hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
@@ -84,8 +84,8 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E68 lector SQL (T4 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E69 recolector de migraciones (T5 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E70 clasificación y política (T6 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
-| E71 Markdown y anotaciones (T7 de F6) | F6 · lote 2 | listo | lanzar (sí del propietario) |
-| E72 medición de `check-migrations` (T8 de F6) | F6 · lote 2 | listo | lanzar (sí del propietario) |
+| E71 Markdown y anotaciones (T7 de F6) | F6 · lote 2 | en curso | esperar la entrega de Codex |
+| E72 medición de `check-migrations` (T8 de F6) | F6 · lote 2 | en curso | esperar la entrega de Codex |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
