@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas).
 - **Funcionalidad activa:** F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Rama `feat/privacy-ci` creada desde `main`.
-- **Lote en curso:** lote 2. E72 (medición §7.9) **aceptado e integrado** en `feat/privacy-ci` el 2026-12-14 (`8450881`; suite 1730 OK, 47 omitidas, sin bases reales). E71 (Markdown y anotaciones) devuelto una vez y corregido: ronda 1 entregada y auditada sin hallazgos (1746 OK, 47 omitidas), pendiente de la decisión del propietario. Medición solo por nombre y tipo: recall 0,69 en `dev` y 0,54 en `holdout` (sensibles 0,41 y 0,32); el README (T11) tiene que declararlo.
-- **Último avance:** lote 1 (E68, E69, E70) **aceptado** por el propietario e integrado en `feat/privacy-ci` el 2026-12-14 (`74c60b0`; suite completa con PostgreSQL y MySQL reales 1762 OK, 6 omitidas, `ruff` limpio). Antes, lote 0 (E65, E66, E67; `c58cd15`). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
+- **Lote en curso:** lote 3: E73 (subcomando `check-migrations`) y E74 (action y prueba de punta a punta), con encargos listos y sin lanzar. Medición de E72 solo por nombre y tipo: recall 0,69 en `dev` y 0,54 en `holdout` (sensibles 0,41 y 0,32); el README (T11) tiene que declararlo.
+- **Último avance:** lote 2 completo e integrado en `feat/privacy-ci` el 2026-12-14: E72 (medición §7.9, `8450881`) y E71 (Markdown y anotaciones, **aceptado** por el propietario tras 1 ronda, `fda3783`; suite 1755 OK, 47 omitidas, sin bases reales). Antes, lote 1 (`74c60b0`; con PostgreSQL y MySQL reales 1762 OK, 6 omitidas) y lote 0 (`c58cd15`). `actions/setup-python` v7.1.0 en lugar de v5: **Aprobado** 2026-12-14.
 - **Bloqueos:** ninguno.
-- **Siguiente paso:** propietario decide: aceptar E71 (recomendado, sin hallazgos) e integrarlo en `feat/privacy-ci`; después, lote 3.
+- **Siguiente paso:** lanzar el lote 3 (E73 y E74) con el sí del propietario.
 - **Para la revisión final de F6** (límites de E68 fuera de la spec): una línea de `psql` como `\set` antes de `CREATE TABLE` hace ignorar esa sentencia; `CREATE GLOBAL/LOCAL TEMPORARY TABLE` se ignora sin aviso; `ALTER TABLE … ADD PARTITION` se lee como una columna `partition`.
 - **Pendiente del propietario:** fijar por SHA las acciones de la CI del repo en un cambio aparte, después de F6 (recomendado); publicar `main` con `action.yml` y crear el repo de demostración de F6 (se pedirá tras el lote 4 y la revisión final); publicar los commits de documentación que están solo en local; la licencia; R4 y R7; hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
@@ -84,8 +84,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E68 lector SQL (T4 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E69 recolector de migraciones (T5 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
 | E70 clasificación y política (T6 de F6) | F6 · lote 1 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
-| E71 Markdown y anotaciones (T7 de F6) | F6 · lote 2 | entregado y auditado, ronda 1 (sin hallazgos) | propietario: decidir (recomendado: aceptar) |
+| E71 Markdown y anotaciones (T7 de F6) | F6 · lote 2 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14, `fda3783`; 1 ronda) | — |
 | E72 medición de `check-migrations` (T8 de F6) | F6 · lote 2 | **aceptado e integrado** en `feat/privacy-ci` (2026-12-14) | — |
+| E73 subcomando `check-migrations` (T9 de F6) | F6 · lote 3 | listo | lanzar, con el sí del propietario |
+| E74 action de GitHub y prueba de punta a punta (T10 de F6) | F6 · lote 3 | listo | lanzar, con el sí del propietario |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
