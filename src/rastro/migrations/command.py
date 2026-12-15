@@ -50,6 +50,12 @@ def check_migrations(
         _exit_with_error("Usa --config o --no-config, no ambos.", 2)
     if github_annotations and output is None:
         _exit_with_error("Usa -o con --github-annotations.", 2)
+    for option, values in (("--default-schema", [default_schema]), ("--include", include or [])):
+        try:
+            for value in values:
+                value.encode("utf-8")
+        except UnicodeEncodeError:
+            _exit_with_error(f"Error: {option} contiene texto que no es UTF-8 válido.", 2)
 
     root = Path.cwd()
     if config is None and not no_config and (root / "rastro.yml").is_file():

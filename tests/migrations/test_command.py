@@ -128,6 +128,22 @@ def test_safe_usage_errors(demo, args, message):
     assert result.stdout == ""
 
 
+@pytest.mark.parametrize(("option", "value"), [
+    ("--default-schema", "a\udcff"),
+    ("--include", "db/\udcff*.sql"),
+])
+def test_surrogate_in_option_is_usage_error(demo, tmp_path, option, value):
+    output = tmp_path / "check.json"
+    markdown = tmp_path / "check.md"
+    result = invoke(MIGRATION, "--no-config", option, value, "-o", str(output),
+                    "--markdown", str(markdown))
+    assert result.exit_code == 2
+    assert result.stderr == f"Error: {option} contiene texto que no es UTF-8 válido.\n"
+    assert result.stdout == ""
+    assert not output.exists()
+    assert not markdown.exists()
+
+
 @pytest.mark.parametrize("options", [[], ["--base-config", "rastro.yml", "--no-config"]])
 def test_invalid_config(monkeypatch, tmp_path, options):
     monkeypatch.chdir(tmp_path)

@@ -131,9 +131,12 @@ def test_windows_backslashes_are_separators(tmp_path, collect):
     [
         ("a.sql", ["**/*.sql"], True),
         ("db/m/001.sql", ["**/*.sql"], True),
-        ("db/m/001.SQL", ["**/*.sql"], False),
+        ("db/m/001.SQL", ["**/*.sql"], True),
+        ("db/migrations/V1__x.SQL", ["**/*.sql"], True),
+        ("migrations/A.Sql", ["**/*.sql"], True),
         ("x.sqlx", ["**/*.sql"], False),
         ("db/a.sql", ["db/*.sql"], True),
+        ("db/a.sql", ["DB/*.sql"], True),
         ("db/m/a.sql", ["db/*.sql"], False),
         ("db/a.sql", ["db/**/*.sql"], True),
         ("db/m/a.sql", ["db/**/*.sql"], True),

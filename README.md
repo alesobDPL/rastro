@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) está en desarrollo en la rama `feat/privacy-ci`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) ya está en `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -340,7 +340,7 @@ Pasa uno o varios archivos con rutas relativas al directorio actual. La CLI trab
 | Opción | Uso |
 | --- | --- |
 | `--files-from LISTA` | Añade a los archivos posicionales las rutas de una lista separada por NUL, como la que produce `git diff --name-only -z`. |
-| `--include GLOB` | Filtra ambas fuentes por ruta relativa. Se puede repetir. El patrón por defecto, `**/*.sql`, incluye la raíz. |
+| `--include GLOB` | Filtra ambas fuentes por ruta relativa sin distinguir mayúsculas y minúsculas. Se puede repetir. El patrón por defecto, `**/*.sql`, incluye la raíz. |
 | `--dialect` | Admite `postgres` (por defecto) y `mysql`. |
 | `--default-schema NOMBRE` | Asigna este esquema a las tablas sin esquema explícito. Por defecto, `public`. |
 | `--config RUTA`, `--no-config` | Elige un archivo de configuración o desactiva su lectura. Las opciones son excluyentes. Si omites ambas, se usa el `rastro.yml` del directorio actual si existe. |
@@ -385,7 +385,9 @@ Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, 
 
 ### Usar la action en un pull request
 
-La action todavía no está publicada en GitHub. En este ejemplo, `<owner>` representa al propietario del repositorio de la action y cada `<sha>` el SHA completo de la acción correspondiente. El checkout necesita el historial para comparar las ramas. El permiso de escritura sobre pull requests permite actualizar el comentario.
+La action todavía no está publicada en GitHub. En este ejemplo, `<owner>` representa al propietario del repositorio de la action y cada `<sha>` el SHA completo de la acción correspondiente. La action requiere un runner Linux porque ejecuta `bin/python` del entorno virtual que crea.
+
+El checkout necesita el historial para comparar las ramas. Usa `persist-credentials: false` porque la action comenta por HTTP con `github-token` y no usa las credenciales de Git del checkout. El permiso de escritura sobre pull requests permite actualizar el comentario.
 
 ```yaml
 on: pull_request
@@ -397,7 +399,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<sha>
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: <owner>/rastro@<sha>
         with: { fail-on: sensitive }
 ```
@@ -416,13 +418,28 @@ El output `outcome` indica el resultado de la política (`pass`, `warn` o `fail`
 
 La action selecciona las migraciones añadidas, modificadas o renombradas en el PR y compara la configuración con la de la rama base. El resumen del job muestra las columnas sin clasificar, las ambiguas por revisar y las **«Clasificadas en este PR»**. Incluye archivo y línea y propone entradas de `rastro.yml` para completar. Si falta la configuración base, se compara con una vacía. Si es inválida o supera 1 MiB, también se usa una base vacía y se emite un aviso.
 
-En un PR del mismo repositorio, la action actualiza su comentario anterior. Busca el más antiguo de su autor con el marcador de Privacy CI entre un máximo de 10 páginas de 100 comentarios. Si no lo encuentra, crea uno cuando hay un `warn`, un `fail` o clasificaciones nuevas en el PR. Con un token propio de GitHub App puede quedar un comentario por ejecución. Un error al comentar genera un aviso y conserva el resultado del check. **En PR desde forks no se publica comentario**. El resumen del job, las anotaciones, los tres outputs y el código de salida siguen disponibles.
+El comentario y el resumen comparten la misma cabecera. Con `pass`, dice «Sin pendientes» si se analizaron todos los archivos y no quedaron sentencias sin reconocer. Si la cobertura fue parcial, muestra, por ejemplo, «Sin pendientes en lo analizado · 2 archivos omitidos · 1 sentencia no reconocida». Solo aparecen los conteos mayores que cero. Con `warn` o `fail`, esos mismos conteos siguen a «Advertencia» o «Falla por política `fail-on: …`».
+
+«Cubiertas por marca de tabla» lista las columnas que rastro detecta como personales y que quedan cubiertas por una marca `not_personal` de toda la tabla, sin marca de columna propia. Revisa esas filas para comprobar que la marca de tabla siga siendo correcta. Las clasificaciones nuevas aparecen en «Clasificadas en este PR». Solo el Markdown distingue el origen de la marca. El JSON usa `marked_not_personal` en ambos casos.
+
+En un PR del mismo repositorio, con el comentario habilitado, la action busca el comentario más antiguo de su autor con el marcador de Privacy CI entre un máximo de 10 páginas de 100 comentarios. Si lo encuentra, lo actualiza. Si no lo encuentra, basta una de las siguientes condiciones para que publique el primero.
+
+- El resultado es `warn` o `fail`.
+- Hay clasificaciones nuevas en el PR.
+- Hay archivos omitidos o sentencias no reconocidas.
+- Hay filas en «Cubiertas por marca de tabla».
+
+Con el `GITHUB_TOKEN` de Actions, el autor esperado es `github-actions[bot]`. Si pasas un token propio en `github-token`, el comentario se publica con la identidad de ese token. Para localizar comentarios anteriores, la action consulta el login en `/user`. Si no lo obtiene, busca los de `github-actions[bot]`. Por eso, con un token de GitHub App puede quedar un comentario por ejecución.
+
+Un error al comentar genera un aviso y conserva el resultado del check. **En PR desde forks no se publica comentario**. El resumen del job, las anotaciones, los tres outputs y el código de salida siguen disponibles.
 
 Marca `privacy-ci` como **check obligatorio** en la protección de la rama y exige revisión de CODEOWNERS para `.github/` y `rastro.yml`. Quien abre el PR controla su workflow y su configuración, así que puede desactivar la comprobación o clasificar sus propias columnas. Revisa «Clasificadas en este PR» antes de aprobarlo.
 
 ### Límites de Privacy CI
 
 - Un nombre opaco como `campo_7 TEXT` puede ocultar datos personales. El lector reconoce definiciones de columnas en `CREATE TABLE` y operaciones como `ADD COLUMN` o `RENAME COLUMN` en `ALTER TABLE`. Su cobertura de la sintaxis de cada versión es parcial. Las sentencias que se registran como no reconocidas se cuentan sin reproducir su texto.
+- En `postgres`, el lector salta las líneas de metacomandos de psql, como `\set`, cuando `\` es el primer carácter no blanco de la línea y está fuera de cadenas, identificadores entre comillas y comentarios. En MySQL, `ADD PARTITION` añade una partición y se excluye del recuento de columnas.
+- Una cadena, un identificador entre comillas, un comentario de bloque o un bloque de *dollar-quoting* sin cerrar cuentan como sentencia no reconocida. También cuentan como no reconocidas `CREATE OR REPLACE TABLE`, `CREATE FOREIGN TABLE` y `CREATE SCHEMA … CREATE TABLE`.
 - Con el checkout del ejemplo se lee el *merge commit* que GitHub prepara para el PR. Si se modifica una migración antigua, se revisa el archivo completo y pueden reaparecer pendientes de líneas anteriores. Cada aparición se informa por separado, sin reconstruir el esquema final.
 - Rastro pasa a minúsculas los identificadores sin comillas en ambos dialectos. En MySQL, la distinción de mayúsculas en nombres de tabla depende del sistema. Escribe las marcas en minúsculas para esos identificadores.
 - Se rechazan rutas absolutas y rutas que salen del directorio de trabajo. El análisis admite hasta 500 archivos y 1 MiB por archivo. El informe identifica los que exceden esos topes (`skipped_limit`, `skipped_too_large`), los enlaces simbólicos (`skipped_symlink`), los archivos que no son UTF-8 (`skipped_encoding`) y los ilegibles (`unreadable`). Una omisión por sí sola no cambia el código de salida.
