@@ -125,6 +125,11 @@ Lector propio y acotado, sin dependencias nuevas, en `rastro.migrations.sql_read
   - `ALTER TABLE [IF EXISTS] [ONLY] nombre` con una o varias acciones separadas por comas: `ADD [COLUMN] [IF NOT EXISTS] col tipo …`, `RENAME COLUMN a TO b` (se analiza `b`, tipo desconocido) y, en MySQL, `CHANGE [COLUMN] a b tipo …` (se analiza `b`).
   - Todo lo demás (`INSERT`, `CREATE INDEX`, `DROP`, `ALTER … TYPE`, `DO $$ … $$`, funciones) se ignora en silencio.
 - **No reconocidas con aviso:** `CREATE TABLE … AS`, `CREATE TABLE … (LIKE …)`, `CREATE TABLE … PARTITION OF`, `DELIMITER` de MySQL y cualquier `CREATE TABLE`/`ALTER TABLE` que el lector no logre parsear. Cuentan en `files[].unrecognized` con su línea, **sin texto**.
+- **Silencios cerrados** (**Aprobado** 2026-12-15, lote 5, encargo E77; no cambia el contrato: todo usa el tipo `unparsed` existente):
+  - **Metacomandos de psql** (solo `postgres`): una barra invertida `\` que es el primer carácter no blanco de su línea, fuera de cadenas, identificadores entre comillas y comentarios, abre un metacomando (`\set`, `\connect`, `\i`, `\g`…). Se ignora hasta el final de la línea, sin registrar nada, y separa sentencias como un `;`.
+  - **Corte del tokenizador:** una cadena, un identificador entre comillas, un *dollar-quoting* o un comentario sin cerrar registran siempre un `unparsed`, sea cual sea la sentencia en curso. Su línea es la de inicio de esa sentencia, o la del token roto si no había sentencia en curso. Lo anterior se analiza como hasta ahora.
+  - **Modificadores de `CREATE`:** se aceptan también `GLOBAL` y `LOCAL` (`CREATE GLOBAL TEMPORARY TABLE`). Si entre `CREATE` (o `ALTER`) y la palabra `TABLE` hay solo palabras y alguna no es un modificador admitido (`OR REPLACE`, `FOREIGN`, `EXTERNAL`, `CREATE SCHEMA s CREATE TABLE`…), la sentencia es `unparsed` en vez de ignorarse. `CREATE INDEX`, `CREATE FUNCTION … RETURNS TABLE` y similares siguen ignorándose, porque un token que no es palabra (`(`, `.`, `,`) corta la búsqueda de `TABLE`. `CREATE`/`ALTER PUBLICATION` y `ALTER EXTENSION` también se siguen ignorando: pueden nombrar una tabla (`ADD TABLE`, `FOR TABLE`), pero no crean columnas.
+  - **`ADD PARTITION`** (MySQL) sin `COLUMN` explícito no es una columna.
 - **Identificadores:** `esquema.tabla` o `tabla` (sin esquema → `--default-schema`); con más de dos partes, la sentencia es no reconocida. Los identificadores sin comillas se pasan a minúsculas en los dos dialectos (en MySQL es una simplificación, §11); los entre comillas se conservan tal cual. Un identificador de más de 128 caracteres o con caracteres de control hace que la sentencia sea no reconocida.
 - **Tipo:** se normaliza a minúsculas, con espacios simples y sin el contenido de cadenas (`enum('a','b')` → `enum(…)`), con un máximo de 64 caracteres. Es texto (`is_text`) si empieza por `text`, `varchar`, `character varying`, `char`, `character`, `citext`, `tinytext`, `mediumtext`, `longtext`, `json`, `jsonb` o `enum`. En un renombrado sin tipo, `is_text` es falso.
 - Cada columna guarda el archivo y la línea de inicio de su definición.
@@ -196,6 +201,7 @@ Un solo texto sirve para el comentario y para `GITHUB_STEP_SUMMARY`.
 - Archivos omitidos y sentencias no reconocidas: conteo y ruta:línea, sin texto.
 - Pie: versión de rastro y «Solo se leyeron nombres y tipos; ningún valor».
 - **Escape (D12):** todo identificador, tipo y ruta va dentro de `<code>…</code>`, con `&`, `<`, `>` y `"` escapados como entidades HTML, `|` como `&#124;`, `@` como `&#64;` y sin caracteres de control. Ningún valor del PR va fuera de `<code>`. En el fragmento YAML, los identificadores van entre comillas dobles con escape YAML, dentro de un bloque de código delimitado por una valla más larga que cualquier racha de comillas invertidas del contenido.
+  - **Caracteres de formato** (**Aprobado** 2026-12-15, lote 5, encargo E76): los caracteres Unicode de categoría `Cf` (bidi como U+202E, invisibles como U+200B) no pasan tal cual a ninguna salida de texto. Dentro de `<code>` se muestran como el texto visible `\uXXXX` (o `\UXXXXXXXX` por encima de U+FFFF), con la barra como entidad; en el fragmento YAML se escriben con esa misma secuencia de escape YAML, para que la entrada pegada siga siendo la misma columna; en las anotaciones y en stderr se cambian por `?`, como los caracteres de control. El JSON no cambia.
 - **Tope:** 60 000 caracteres. Si se excede, las tablas se recortan por filas y se agrega «… y N más (ver el JSON del job)».
 
 ### 7.7 Action (`action.yml`, D13)
@@ -249,10 +255,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<sha>
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: <owner>/rastro@<sha>
         with: { fail-on: sensitive }
 ```
+
+`persist-credentials: false` (**Aprobado** 2026-12-15, lote 5, encargo E78): la action no usa las credenciales de git del checkout, porque comenta con `github-token` por HTTP, así que no hace falta dejarlas en `.git/config` al alcance de los pasos siguientes. El ejemplo exige un runner Linux (`ubuntu-latest`), porque la action usa `bin/python` del venv (§2).
 
 La documentación recomienda declarar el job como **check obligatorio** y proteger `.github/` y `rastro.yml` con CODEOWNERS (R1).
 
