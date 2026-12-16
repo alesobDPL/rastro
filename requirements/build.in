@@ -1,0 +1,6 @@
+# Herramientas para construir y comprobar la distribución de rastro-cl.
+# build.lock se genera desde este archivo con el comando que figura en su cabecera.
+build
+hatchling>=1.27
+twine>=6.1
+uv
