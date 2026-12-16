@@ -76,11 +76,21 @@ def assert_action_contract(action):
     assert setup["uses"].startswith("actions/setup-python@")
     assert setup["with"] == {"python-version": "3.12", "update-environment": False}
     assert install["env"] == {"RASTRO_PYTHON": "${{ steps.setup.outputs.python-path }}"}
-    assert install["run"].splitlines() == [
+    lines = install["run"].splitlines()
+    lock_args = shlex.split(lines[2])
+    for flag in ("--require-hashes", "--only-binary=:all:", "--no-deps"):
+        assert flag in lock_args, f"Falta {flag} al instalar el lock"
+    checkout_args = shlex.split(lines[3])
+    for flag in ("--no-deps", "--no-build-isolation"):
+        assert flag in checkout_args, f"Falta {flag} al instalar el checkout"
+    assert lines == [
         "set -euo pipefail",
         '"$RASTRO_PYTHON" -I -m venv "$RUNNER_TEMP/rastro-venv"',
         f"{VENV_PYTHON} -I -m pip install --disable-pip-version-check --no-input "
-        '"$GITHUB_ACTION_PATH"',
+        "--require-hashes --only-binary=:all: --no-deps -r "
+        '"$GITHUB_ACTION_PATH/requirements/action.lock"',
+        f"{VENV_PYTHON} -I -m pip install --disable-pip-version-check --no-input "
+        '--no-deps --no-build-isolation "$GITHUB_ACTION_PATH"',
     ]
     assert rastro["id"] == "rastro"
     assert rastro["run"] == f"{VENV_PYTHON} -I -m rastro.ci.github"
@@ -93,6 +103,23 @@ def assert_action_contract(action):
 def test_action_yml():
     action = yaml.safe_load(ACTION_PATH.read_text(encoding="utf-8"))
     assert_action_contract(action)
+
+
+@pytest.mark.parametrize(
+    ("flag", "message"),
+    [
+        ("--require-hashes", "Falta --require-hashes al instalar el lock"),
+        ("--no-build-isolation", "Falta --no-build-isolation al instalar el checkout"),
+    ],
+)
+def test_action_contract_rejects_missing_install_flag(flag, message):
+    action = yaml.safe_load(ACTION_PATH.read_text(encoding="utf-8"))
+    install = action["runs"]["steps"][1]
+    assert install["run"].count(f" {flag} ") == 1
+    install["run"] = install["run"].replace(f" {flag} ", " ", 1)
+
+    with pytest.raises(AssertionError, match=message):
+        assert_action_contract(action)
 
 
 @pytest.mark.parametrize(
