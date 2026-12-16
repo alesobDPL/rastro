@@ -4,6 +4,8 @@
 
 Estado: **Aprobado** el 2026-12-16 por el propietario («Sí, aprobar plan»), con las cuatro recomendaciones de § Preguntas. Lanzar cada lote, instalar herramientas, publicar la rama y todo lo que sale a internet siguen necesitando su sí. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas. **Corregido** el 2026-12-16 con el sí del propietario: cómo se saltan las pruebas según la versión de `hatchling` (restricción 4 y T1) y `.gitignore` en el contenido del sdist (T4).
 
+**Enmienda E1** (**Aprobado** 2026-12-16): licencias de los componentes nativos empaquetados. Añade S1 y T8b, ajusta T9, DP8, R-P4 y el lote 4. Está en [§ Enmienda E1](#enmienda-e1--componentes-nativos-empaquetados-aprobado-2026-12-16) al final. Donde difiera del texto de arriba, manda E1.
+
 - **Objetivo:** `pip install rastro-cl` y `docker run ghcr.io/alesobdpl/rastro` funcionan en una máquina limpia; la action instala todo con hashes; el README muestra métricas y demo.
 - **Arquitectura:** sin código nuevo de detección. Cambian los metadatos (`pyproject.toml`), dos constantes en `rastro/__init__.py`, cuatro mensajes de instalación y `--version` en la CLI. Lo demás es infraestructura de publicación fuera del paquete: locks en `requirements/`, `Dockerfile` y scripts de build en `docker/image/`, workflows en `.github/workflows/`, y pruebas estáticas y de humo en `tests/`.
 - **Entregas:** B1 instalable (lotes 0–2, sin servicios externos), B2 publicable (lotes 3–5 y ensayo `v0.1.0rc1`), B3 publicado (lotes 6–7 y subida `v0.1.0`). Cada entrega se audita e integra sola en `feat/publicacion`.
@@ -499,7 +501,7 @@ Margen del arquitecto, **Propuestas**. Ninguna cambia D1–D14 ni P1–P4.
 - **DP5 · Locks.** `--exclude-newer` hace la regeneración determinista; la prueba sin red cubre dependencias directas y especificadores, y el job `locks` de la CI (con red) regenera y compara byte a byte. Juntos cumplen «locks al día» (§6.2.1). `uv` entra en `build.lock` para que la CI lo instale con hash.
 - **DP6 · «Wheel idéntico en contenido»** (CA3): mismos nombres y bytes en todos los miembros salvo `RECORD`.
 - **DP7 · `importlib.metadata`.** La prueba `version("rastro-cl") == __version__` corre en `smoke.py` sobre el wheel instalado, no en la suite: los worktrees de Codex usan un `.venv` con la distribución vieja (R-P2). En la suite, `test_metadata.py` compara la `Version` del `METADATA` construido.
-- **DP8 · Bibliotecas empaquetadas.** El generador falla cerrado si una biblioteca de `*.libs/` no tiene texto de licencia. Si el wheel de `psycopg-binary` no los trae, sus textos se versionan en `docker/image/licenses/<archivo>.txt` con su origen (P4).
+- **DP8 · Bibliotecas empaquetadas.** El generador falla cerrado si una biblioteca de `*.libs/` no tiene texto de licencia. Si el wheel de `psycopg-binary` no los trae, sus textos se versionan en `docker/image/licenses/<archivo>.txt` con su origen (P4). **Enmendado por E1.4** (2026-12-16).
 - **DP9 · Imagen de una etapa.** Sin etapa de build: no hay nada que compilar, y el wheel y los scripts se borran en la misma capa donde se usan.
 - **DP10 · Tag final.** `final` solo si la versión es `X.Y.Z`. Cualquier otro sufijo (`rc`, `a`, `b`, `.dev`, `.post`) se trata como no final: no publica en PyPI ni mueve `latest`. `image` espera a `publish-pypi` en los finales, para que GHCR no se adelante a PyPI.
 - **DP11 · Docker sin actions de terceros.** `docker build`/`login`/`push` por CLI: menos actions que fijar y auditar.
@@ -512,7 +514,7 @@ Margen del arquitecto, **Propuestas**. Ninguna cambia D1–D14 ni P1–P4.
 - **R-P1 · Mensaje de la capa IA.** El spec (§4) no lista `openai_client.py`, que dice `pip install -e ".[llm]"`. El plan lo cambia (DP3) y cambia su prueba.
 - **R-P2 · `.venv` y worktrees.** Al pasar de `rastro` a `rastro-cl`, el `.venv` compartido conserva la distribución vieja; `pip install -e` desde un worktree reapuntaría el `.venv` de todos. Por eso DP7 y el paso O0 de Sonnet. Hasta O0, las pruebas que construyen el wheel pueden dar `skip` con un hatchling < 1.27.
 - **R-P3 · Sin red para Codex.** Generar locks exige PyPI (P1). Todo lo que necesita Docker, red o `bash` se verifica en la CI, después de un push que decide el propietario (P3).
-- **R-P4 · Licencias empaquetadas** (R5 del spec). Si `psycopg-binary` o Semgrep no traen los textos de sus bibliotecas internas, hay que obtenerlos fuera del sandbox (P4).
+- **R-P4 · Licencias empaquetadas** (R5 del spec). Si `psycopg-binary` o Semgrep no traen los textos de sus bibliotecas internas, hay que obtenerlos fuera del sandbox (P4). **Enmendado por E1.4** (2026-12-16).
 - **R-P5 · Anclas en PyPI.** Las anclas `#…` pueden no funcionar en PyPI (R2); se verifican en O16.
 - **R-P7 · Demora del índice.** TestPyPI y PyPI pueden tardar en servir una versión recién subida; `smoke-rc` corre justo después. Mitigado con reintentos (T11) y relanzando el job (O8).
 - **R-P6 · Windows y Semgrep** (R7). El job `package` en `windows-latest` es la primera comprobación de `scan-code` fuera del checkout en un runner limpio de Windows.
@@ -534,7 +536,7 @@ Las cuatro recomendaciones quedaron **Aprobadas** el 2026-12-16 junto con el pla
 | 1 | T2, T3, T4 | T2: `src/rastro/cli.py`, `src/rastro/code/command.py`, `src/rastro/code/runner.py`, `src/rastro/llm/openai_client.py`, `tests/unit/test_install_messages.py`, `tests/unit/test_cli_version.py`, `tests/unit/code/test_command.py`, `tests/unit/test_cli_engines.py`, `tests/unit/llm/test_openai_client.py` · T3: `README.md`, `tests/unit/test_readme.py` · T4: `requirements/build.in`, `requirements/build.lock`, `tests/package/check_dist.py`, `tests/package/test_check_dist.py`, `tests/package/test_build_lock.py` | T2: `tests/unit/code/test_command.py`, `tests/unit/test_cli_engines.py`, `tests/unit/llm/test_openai_client.py` (texto de los mensajes de instalación) | 0 |
 | 2 | T5 | `.github/workflows/ci.yml`, `tests/smoke/smoke.py`, `tests/smoke/fixtures/**`, `tests/smoke/test_smoke.py`, `tests/ci/test_workflows.py` | — | 1 |
 | 3 | T6, T7, T8 | T6: `requirements/action.in`, `requirements/image.lock`, `requirements/action.lock`, `tests/package/test_runtime_locks.py` · T7: `action.yml`, `tests/ci/test_action_yml.py` · T8: `Dockerfile`, `.dockerignore`, `docker/image/verify_wheel.py`, `docker/image/third_party_notices.py`, `tests/image/test_dockerfile.py`, `tests/image/test_verify_wheel.py`, `tests/image/test_third_party_notices.py` | T7: `tests/ci/test_action_yml.py` (líneas del paso de instalación y casos negativos nuevos) | 2 (cierre de B1) |
-| 4 | T9, T10, T11 | T9: `.github/workflows/ci.yml`, `tests/ci/test_workflow_pins.py` · T10: `.github/workflows/release.yml`, `tests/ci/test_release_yml.py` · T11: `.github/workflows/post-release-smoke.yml`, `tests/ci/test_post_release_smoke.py` | — | 3 |
+| 4 | T8b, T9, T10, T11 (E1) | T8b: `docker/image/third_party_notices.py`, `tests/image/test_third_party_notices.py`, `tests/image/test_bundled_manifest.py`, borra `docker/image/licenses/psycopg_binary.libs/*` · T9: `.github/workflows/ci.yml`, `tests/ci/test_workflow_pins.py` · T10: `.github/workflows/release.yml`, `tests/ci/test_release_yml.py` · T11: `.github/workflows/post-release-smoke.yml`, `tests/ci/test_post_release_smoke.py` | T8b: `tests/image/test_third_party_notices.py` (marcador `component` en vez de `library`) | 3 y S1 en `feat/publicacion` |
 | 5 | T12 | `src/rastro/__init__.py` | — | 4 y O1–O5 |
 | 6 | T13 | `.github/assets/check-migrations.tape`, `.github/assets/demo/**`, `tests/unit/test_demo_assets.py` | — | 5 y cierre de B2 (O6–O9) |
 | 7 | T14, T15 | T14: `README.md`, `tests/unit/test_readme_release.py`, `.github/assets/check-migrations.gif` (lo graba Sonnet) · T15: `src/rastro/__init__.py` | — | 6 y el GIF |
@@ -544,8 +546,130 @@ Notas:
 - `test_workflows.py` (T5) y `test_workflow_pins.py` (T9) se aplican a todo `*.yml` de `.github/workflows/`, así que en el lote 4 cada tarea debe cumplirlos con su propio archivo; no comparten archivos.
 - T6 genera los locks con la `--exclude-newer` de `build.lock`, para que el `hatchling` sea el mismo.
 - T10 y T11 siguen en el mismo lote sin compartir archivos: `smoke-rc` (T10) depende solo de la ruta y los inputs de `post-release-smoke.yml`, fijados en este plan (DP14). La revisión del lote comprueba que coinciden.
+- Con E1 el lote 4 tiene cuatro tareas y el máximo es de tres encargos en paralelo: la cuarta se lanza cuando termine una.
 
 ## Dependencias nuevas
 
 - `build`, `hatchling` (ya era el backend, ahora fijado), `twine` y `uv`: herramientas de build y de locks, solo en `requirements/build.lock`; no son dependencias de `rastro-cl` ni de `[dev]`.
 - Sin dependencias nuevas de ejecución. `pyproject.toml` no añade ninguna a `dependencies` ni a los extras.
+
+---
+
+## Enmienda E1 · Componentes nativos empaquetados (**Aprobado** 2026-12-16)
+
+Desarrolla el [ajuste del spec](../specs/2026-12-16-publicacion-licencias-terceros-design.md), cuyas decisiones (alternativa A, DL1–DL5) aprobó el propietario el 2026-12-16. Esta enmienda es **Propuesta** hasta su sí. No cambia D1–D14 ni P1–P4. Dos ajustes de detalle respecto al §5.1 de ese spec, con el mismo efecto: el nombre del texto se deriva de `project` y `version` en vez de ir en una columna `texto`, y el inventario es una opción del generador (`--inventory`) en vez de un script aparte (con `python -I`, un script no puede importar otro de su carpeta).
+
+### E1.1 · Formato de los datos (contrato entre S1 y T8b)
+
+Todo bajo `docker/image/licenses/`. Solo se admiten estas entradas; cualquier otra (archivo o carpeta) es un error:
+
+| Entrada | Contenido |
+| --- | --- |
+| `bundled.csv` | Manifiesto de componentes (abajo) |
+| `dists/<distribución>.txt` | Igual que hoy: texto de una distribución sin licencia propia en `dist-info` |
+| `projects/<project>-<version>.txt` | Texto de licencia de un proyecto de origen, compartido por todos sus componentes |
+| `extra/<distribución>.txt` | Aviso adicional que se **añade** al bloque de esa distribución, tenga o no texto propio |
+
+`<distribución>` es siempre el nombre normalizado: `re.sub(r"[-_.]+", "-", nombre).lower()` (`semgrep`, `psycopg-binary`, `cffi`).
+
+**Componente empaquetado.** Bajo cada raíz (`purelib` y `platlib`, o cada `--path`), recursivamente, todo archivo regular cuyos 4 primeros bytes son `\x7fELF` y cuyo nombre **no** casa con `^[A-Za-z0-9_]+\.(cpython-[0-9]+[A-Za-z0-9_-]*|abi3)\.so$` (módulo de extensión de Python). Se decide por contenido y nombre, no por carpeta ni por la plataforma que ejecuta el script. Con las 83 ruedas de `image.lock` salen exactamente 41: 26 de `semgrep/bin/libs/`, `semgrep/bin/semgrep-core` y 14 de `psycopg_binary.libs/`. Comprobado el 2026-12-16 sobre las ruedas: ningún otro ELF queda fuera del patrón. El módulo de `tomli`, cuyo nombre empieza por cifra, sí casa.
+
+**`bundled.csv`**
+- UTF-8 sin BOM, fin de línea LF, separador `,`, dialecto por defecto de `csv` (comillas dobles solo si un campo lleva coma, comilla o salto de línea; ninguno debería).
+- Cabecera exacta, en este orden: `distribution,path,sha256,project,version,license,source`.
+- Una fila por componente. Las filas van ordenadas por `path` (orden de cadenas de Python) y sin `path` repetido.
+- `distribution`: nombre normalizado de la distribución que lista el archivo en su `RECORD`.
+- `path`: ruta relativa a la raíz de `site-packages` tal como queda instalada y como la escribe el `RECORD` instalado. Separador `/`, sin `./`, sin `..` y sin `/` inicial. Para Semgrep se quita el prefijo de la rueda `semgrep-1.189.0.data/purelib/`: `semgrep/bin/libs/libm.so.6`, `semgrep/bin/semgrep-core`, `psycopg_binary.libs/libpq-<hash>.so.<n>`.
+- `sha256`: 64 hexadecimales en minúscula del contenido del archivo.
+- `project`: `^[a-z0-9][a-z0-9._+-]*$` (`glibc`, `gcc`, `krb5`, `openssl`, `tree-sitter`, `semgrep-core`).
+- `version`: versión de origen, no la del paquete de la distribución: `^[A-Za-z0-9][A-Za-z0-9._+~-]*$` (`2.34`, `11.5.0`, `3.5.9`, `0.26`, `1.189.0`).
+- `license`: expresión SPDX, no vacía.
+- `source`: una o más URL `https://`, separadas por un espacio. Para los ocho componentes copyleft (DL3), el SRPM exacto de AlmaLinux y el tarball de origen; para los demás basta una.
+
+**Texto de cada componente:** `projects/<project>-<version>.txt`, derivado de su fila (`projects/glibc-2.34.txt`, `projects/gcc-11.5.0.txt`). Si falta → error. Un texto de `projects/` que ninguna fila usa → error.
+
+**Formato de todo texto** (`dists/`, `projects/` y `extra/`; extiende el de hoy y lo sigue admitiendo):
+1. Una o más líneas seguidas `Origen: https://…`, cada una con la expresión regular actual. Una por archivo de origen: GCC lleva dos (COPYING3 y COPYING.RUNTIME) y GMP dos (COPYING.LESSERv3 y COPYINGv2).
+2. Exactamente una línea en blanco.
+3. Cuerpo no vacío. Con varios archivos, sus textos van en el orden de las líneas `Origen:`, cada uno precedido de una línea `==> <nombre del archivo original> <==`. Es una convención de S1; el generador no la valida.
+
+### E1.2 · Tarea S1 · Datos de licencia de los componentes (Sonnet, antes del lote 4)
+
+Con el permiso de descarga que el propietario dio el 2026-12-16 (solo textos de licencia y, si hace falta, el tarball de libev).
+
+- Escribe `projects/` con los textos de los 19 proyectos del §3 del spec, en la versión exacta, desde el tag del repo de origen o el tarball. Añade los de `psycopg_binary.libs/`, ya versionados, pasados a este formato y nombre. Escribe también `projects/semgrep-core-1.189.0.txt`, con los componentes estáticos del §2.5 del spec, sus licencias, su fuente y la advertencia de que la lista no es exhaustiva (DL4).
+- Escribe `extra/cffi.txt` (libffi), `extra/cryptography.txt` (OpenSSL) y `extra/openai.txt` (el `LICENSE` de `_vendor/httpx_aiohttp`) (DL5). El residuo de crates de Rust se declara en `extra/` de `pydantic-core`, `jiter`, `rpds-py` y `cryptography`, tomado del SBOM CycloneDX que cada rueda instala (`<nombre>-<versión>.dist-info/sboms/`), con `Origen: https://pypi.org/project/<nombre>/<versión>/` y el nombre, la versión y la licencia declarada de cada crate, sin reproducir sus textos.
+- Escribe `bundled.csv` con las 41 filas, con `sha256` calculado sobre las ruedas ya descargadas.
+- Confirma la licencia de cada fila con el texto obtenido. Si alguna difiere de la tabla del spec (RL1), la corrige aquí y lo anota en la bitácora.
+- **Migración, para que la rama no quede rota:** S1 **solo añade** archivos y **no borra** `docker/image/licenses/psycopg_binary.libs/`. El generador actual solo lee `dists/<nombre>.txt` y `<carpeta>.libs/<base>.txt` e ignora lo demás, así que tras el commit de S1 el `--check` y el `Dockerfile` siguen como antes. Los 13 textos viejos se borran en la entrega de T8b, en el mismo commit de integración que cambia el generador. No hay ningún commit en que el generador nuevo vea la carpeta vieja ni en que el viejo pierda sus textos.
+- **Fin de línea:** S1 añade `.gitattributes` con `docker/image/licenses/** text eol=lf`, para que los textos y `bundled.csv` salgan con LF aun con `core.autocrlf=true`.
+- **Hecho** el 2026-12-16 en `feat/publicacion` (`2b37ffe`, sin push): 41 filas, 28 textos en `projects/` y 6 en `extra/`; la comprobación del punto siguiente dio 0 errores.
+- **Verificación de S1:** la de T8b. Hasta que exista el generador nuevo, S1 solo comprueba que hay 41 filas, ordenadas, que cada `sha256` coincide con el miembro de la rueda y que cada texto cumple E1.1.
+
+### E1.3 · Tarea T8b · Generador generalizado (Codex, lote 4)
+
+**Lecturas del encargo:** spec de F7 §6.2.4, CA11; spec del ajuste §2, §5.1; E1.1 completo (se copia al encargo); `docker/image/licenses/` tal como lo deja S1.
+
+**Files**
+- Modify: `docker/image/third_party_notices.py`
+- Modify (test): `tests/image/test_third_party_notices.py`
+- Create (test): `tests/image/test_bundled_manifest.py`
+- Delete: los 13 archivos de `docker/image/licenses/psycopg_binary.libs/`
+- Lectura, no entrega: `docker/image/licenses/bundled.csv`, `projects/`, `extra/`, `dists/`
+
+**Interfaces**
+- Línea de comandos sin cambios: `python -I third_party_notices.py [--path DIR]... [--licenses-dir DIR] [--check FILE]`. El `Dockerfile` y el job `image` de T9 no cambian. Se añade `--inventory`: imprime CSV con cabecera `distribution,path,sha256,debuglink`, una fila por componente ordenada por `path`, con el nombre de la sección `.gnu_debuglink` (vacío si no tiene o si el ELF no es de 64 bits little-endian). `distribution` queda vacío si ningún `RECORD` lo lista. Solo lee archivos, sale con 0 y no exige `--licenses-dir`.
+- Bloques de salida, en este orden: distribuciones (como hoy) y después componentes, ordenados por `path`. Un bloque de componente:
+  ```
+  #### rastro-notices: component <path>
+  Distribución: <Nombre> <versión>
+  SHA-256: <sha256>
+  Proyecto: <project> <version>
+  Licencia: <license>
+  Fuente: <source>
+  Origen: <…>            (una línea por cada Origen del texto)
+  #### rastro-notices: text projects/<project>-<version>.txt
+  <cuerpo>
+  ```
+  El marcador `library` desaparece. Un `extra/<d>.txt` añade, al final del bloque de su distribución, sus líneas `Origen:` y `#### rastro-notices: text extra/<d>.txt` con su cuerpo. Un texto de `dists/` imprime todas sus líneas `Origen:`.
+- `--check FILE`: como hoy, pero exige un bloque `component <path>` con texto por cada componente instalado, en vez de los bloques `library`.
+- Mensajes de error (una línea cada uno, en stderr, salida 1 y nada en stdout):
+  - `Falta fila en bundled.csv: <path> (distribución <d>, sha256 <hex>)`
+  - `Componente sin distribución en RECORD: <path>`
+  - `SHA-256 distinto en bundled.csv: <path>`
+  - `Distribución distinta en bundled.csv: <path>`
+  - `Fila de bundled.csv sin componente instalado: <path>`
+  - `bundled.csv inválido: <motivo>` (cabecera, columnas, orden, repetidos, campo que no casa con E1.1)
+  - `Falta texto de licencia: <etiqueta> (añade <ruta relativa>)` (el formato de hoy, también para `projects/`)
+  - `Texto sin uso en projects/: <archivo>`
+  - `Aviso adicional de una distribución no instalada: extra/<archivo>`
+  - `Archivo no admitido en el directorio de licencias: <ruta relativa>`
+
+  Sin `--licenses-dir`, cada componente da `Falta fila…`. Así la prueba del entorno instalado sigue generando sus complementos a partir de los mensajes, sea cual sea la versión de Semgrep del `.venv`.
+
+**Criterios de aceptación** (fixtures sintéticos en `tmp_path`: archivos que empiezan por `\x7fELF` y, cuando hace falta, una cabecera ELF64 mínima con `.gnu_debuglink`; distribuciones falsas con su `RECORD`; nada se ejecuta)
+- Un ELF en `pkg/bin/libs/libx.so.1` sin fila → 1 con `Falta fila…`. El mismo caso fuera de cualquier `*.libs/`, y un ELF sin extensión (ejecutable) → 1.
+- `m.cpython-312-x86_64-linux-gnu.so`, `m.abi3.so` y `0abc__mypyc.cpython-312-x86_64-linux-gnu.so` con cabecera ELF no se exigen. `libfoo.so` sí. Un `.so` que no es ELF no se exige.
+- Fila con `sha256` o `distribution` distintos → 1 con su mensaje y la ruta. Fila de más → 1. Componente que no está en ningún `RECORD` → 1.
+- `bundled.csv` con la cabecera en otro orden, con BOM, desordenado, con `path` repetido, con `path` que tiene `..` o `\`, o con `sha256` en mayúsculas → 1 con `bundled.csv inválido`.
+- Texto con dos líneas `Origen:` → válido, y las dos aparecen en el bloque. `Origen:` con `http://`, sin línea en blanco o sin cuerpo → 1. Texto de `projects/` sin usar, `extra/` de una distribución no instalada o una carpeta `psycopg_binary.libs/` en el directorio de licencias → 1.
+- Caso completo → 0. `--check` de esa salida → 0, y con un bloque `component` quitado o sin texto → 1. El texto de `extra/` aparece además del propio de la distribución.
+- `--inventory` sobre el fixture imprime la cabecera, `path`, `sha256`, dueño y el debuglink del ELF con cabecera, y sale con 0.
+- Las pruebas de hoy se adaptan a `component` y siguen cubriendo distribuciones, `dists/` y `test_installed_environment`. Esta última construye filas y textos a partir de los mensajes `Falta fila…` y `Falta texto…`.
+- `test_bundled_manifest.py` (estático, sobre los datos reales del repo): `bundled.csv` cumple E1.1 (cabecera, orden, campos), cada fila tiene su texto en `projects/` y es válido, no sobra ningún texto, las entradas del directorio son solo las admitidas y existen las 41 filas con las rutas de `semgrep/bin/` y `psycopg_binary.libs/`. Es la prueba que detecta si S1 y T8b no coinciden.
+
+**Verificación:** `.venv\Scripts\python.exe -m pytest tests/image` en verde, en Windows y en Linux. Tras integrar, Sonnet, con el sí del propietario, instala las ruedas ya descargadas en una carpeta aparte sin ejecutar código de ellas: `pip install --no-index --find-links <ruedas> --no-deps --require-hashes --target DIR --platform manylinux_2_34_x86_64 --python-version 3.12 --only-binary=:all: -r requirements/image.lock`. Después ejecuta el generador con `--path DIR --licenses-dir docker/image/licenses` → 0, y `--check` de su salida → 0. Comprueba también que, con una fila de Semgrep quitada de una copia del manifiesto, el resultado es 1. La comprobación final es el job `image` (T9).
+
+### E1.4 · Ajustes de T9, DP8, R-P4, P4 y del lote 4
+
+- **T9** (se añade a sus criterios; su interfaz no cambia): el `--check` dentro de la imagen cubre los 41 componentes. Si el humo con `--code` falla por `libm.so.6` o `libresolv.so.2` de Semgrep (RL4 del spec del ajuste), el lote se para y se consulta. No se borra ninguna biblioteca de Semgrep sin decisión.
+- **DP8** (enmienda): el generador falla cerrado con todo ELF empaquetado que no sea módulo de extensión, esté en la carpeta que esté, fijado por SHA-256 en `docker/image/licenses/bundled.csv`, con su texto en `projects/` (E1.1). La regla de `*.libs/` y `docker/image/licenses/<archivo>.txt` queda sustituida.
+- **R-P4** (enmienda): quedan dos residuos documentados. Uno son los componentes estáticos de `semgrep-core`, `cffi`, `cryptography` y los crates de Rust (DL4). El otro, que los enlaces a los SRPM dependen de que AlmaLinux los mantenga (RL3). Las copias en la Release quedan **Pendientes**, antes de B3 (DL3). Cada subida de Semgrep o de `psycopg-binary` rompe el job `image` por SHA-256: hay que repetir `--inventory` y S1 con las ruedas nuevas.
+- **P4:** se cumple con S1.
+- **Lote 4** (sustituye la fila del lote 4 de § Lotes al aprobarse):
+
+| Lote | Tareas | Archivos que tocan | Pruebas existentes que cambia | Depende de |
+| --- | --- | --- | --- | --- |
+| 4 | T8b, T9, T10, T11 | T8b: `docker/image/third_party_notices.py`, `tests/image/test_third_party_notices.py`, `tests/image/test_bundled_manifest.py`, borra `docker/image/licenses/psycopg_binary.libs/*` · T9, T10, T11: como en § Lotes | T8b: `tests/image/test_third_party_notices.py` (marcador `component` en vez de `library`) | 3 y S1 integrada en `feat/publicacion` |
+
+T8b no comparte archivos con T9–T11. T9 depende de T8b solo en la CI: el job `image` usa el generador nuevo una vez integrado el lote entero.
