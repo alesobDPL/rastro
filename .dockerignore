@@ -1,0 +1,8 @@
+*
+!dist
+!requirements/image.lock
+!docker/image
+!LICENSE
+!NOTICE
+**/__pycache__
+**/*.pyc
