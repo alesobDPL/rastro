@@ -1,0 +1,23 @@
+Origen: https://github.com/semgrep/semgrep/tree/v1.189.0
+
+semgrep-core 1.189.0 es parte de Semgrep y se distribuye bajo LGPL-2.1-only.
+El texto de esa licencia figura en el aviso de la distribución semgrep
+(dists/semgrep.txt). Código fuente: la URL de la línea Origen.
+
+El binario enlaza estáticamente, entre otros, estos componentes. Las licencias
+indicadas son las que declara cada proyecto; no se han verificado contra el
+código exacto incluido en este binario.
+
+- Entorno de ejecución de OCaml: LGPL-2.1 con excepción de enlace de OCaml
+- libyaml: MIT
+- Gramáticas tree-sitter: en su mayoría MIT
+- yojson: BSD-3-Clause
+- lwt: MIT
+- cohttp: ISC
+- digestif: MIT
+- mirage-crypto: ISC, con partes bajo otras licencias permisivas
+- re: LGPL con excepción de enlace
+- atdgen: BSD-3-Clause
+- ctypes: MIT
+
+ADVERTENCIA: esta lista no es exhaustiva.
