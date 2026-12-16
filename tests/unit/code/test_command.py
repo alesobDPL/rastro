@@ -112,9 +112,10 @@ def test_rejects_inventory_as_output(tmp_path, monkeypatch, semgrep, inventory_f
 
 @pytest.mark.parametrize("stage, failure, code, message", [
     ("find_semgrep", None, 2,
-     'Para escanear código instala rastro[code]: pip install "rastro[code]".'),
+     'Para escanear código instala rastro-cl[code]: pip install "rastro-cl[code]".'),
     ("semgrep_version", runner.SemgrepTooOld("1.0.0"), 2,
-     "La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro[code]."),
+     "La versión de Semgrep instalada es anterior a la mínima (1.188.0); "
+     "reinstala rastro-cl[code]."),
     ("run_semgrep", runner.SemgrepFailed(7), 1,
      "Semgrep no pudo completar el análisis (código 7)."),
     ("run_semgrep", runner.SemgrepTimeout(), 1,

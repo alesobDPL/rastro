@@ -187,7 +187,9 @@ def test_factory_needs_optional_extra(monkeypatch):
     monkeypatch.setitem(sys.modules, "openai", None)
     with pytest.raises(MissingExtra) as caught:
         make_openai_client("gpt-6-luna", "low")
-    assert str(caught.value) == 'Falta el extra de la capa IA. Instala: pip install -e ".[llm]"'
+    assert str(caught.value) == (
+        'Falta el extra de la capa IA. Instala: pip install "rastro-cl[llm]"'
+    )
 
 
 def test_factory_constructs_sdk_without_automatic_retries(monkeypatch):

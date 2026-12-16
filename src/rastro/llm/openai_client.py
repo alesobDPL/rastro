@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from rastro import DIST_NAME
 from rastro.llm.client import LLMCallError, TableRequest, TableResponse, TableResult, Usage
 
 
@@ -17,7 +18,7 @@ class MissingKey(Exception):
 
 class MissingExtra(Exception):
     def __init__(self) -> None:
-        super().__init__('Falta el extra de la capa IA. Instala: pip install -e ".[llm]"')
+        super().__init__(f'Falta el extra de la capa IA. Instala: pip install "{DIST_NAME}[llm]"')
 
 
 def _strict_schema(schema: dict) -> dict:

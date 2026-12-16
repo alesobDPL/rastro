@@ -57,7 +57,7 @@ def test_scan_mysql_explains_how_to_install_the_driver(monkeypatch):
     result = runner.invoke(cli.app, ["scan", url, "--no-config"])
 
     assert_scan_error(
-        result, 2, 'Para MySQL instala rastro[mysql]: pip install "rastro[mysql]".', url,
+        result, 2, 'Para MySQL instala rastro-cl[mysql]: pip install "rastro-cl[mysql]".', url,
     )
 
 

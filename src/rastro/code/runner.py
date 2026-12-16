@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal, cast
 
+from rastro import DIST_NAME
 from rastro.code.models import CodeFindingKind, FilesWithErrors, Language, Sink
 
 MIN_SEMGREP_VERSION = (1, 188, 0)
@@ -46,7 +47,9 @@ _PARSE_ERRORS = (
 
 class SemgrepNotFound(Exception):
     def __init__(self) -> None:
-        super().__init__('Para escanear código instala rastro[code]: pip install "rastro[code]".')
+        super().__init__(
+            f'Para escanear código instala {DIST_NAME}[code]: pip install "{DIST_NAME}[code]".'
+        )
 
 
 class SemgrepTooOld(Exception):
