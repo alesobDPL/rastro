@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from typer.testing import CliRunner
 
@@ -30,6 +32,7 @@ def test_subcommand_help_keeps_its_own_options(command):
 
     assert result.exit_code == 0
     assert result.stderr == ""
-    assert f"rastro {command} " in result.stdout
-    assert "--help" in result.stdout
-    assert "--version" not in result.stdout
+    help_text = re.sub(r"\x1b\[[\d;]*m", "", result.stdout)
+    assert f"rastro {command} " in help_text
+    assert "--help" in help_text
+    assert "--version" not in help_text
