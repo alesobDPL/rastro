@@ -35,7 +35,7 @@ def test_report_data_in_wheel_sources():
 
 def test_built_wheel_contains_report_data(tmp_path):
     pytest.importorskip(
-        "hatchling", minversion="1.27", reason="hatchling no está disponible sin red.",
+        "hatchling.__about__", minversion="1.27", reason="hatchling no está disponible sin red.",
     )
     result = subprocess.run(
         [sys.executable, "-m", "pip", "wheel", ".", "--no-deps", "--no-build-isolation",

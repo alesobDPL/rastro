@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "rastro-cl"
 dynamic = ["version"]
-description = "Herramienta de auditoría de seguridad para sitios web, bases de datos y código."
+description = "Copiloto local de cumplimiento de la Ley 21.719 (Chile): inventaría datos personales en PostgreSQL, MySQL y código."
 readme = "README.md"
 license = "Apache-2.0 AND CC-BY-4.0"
 license-files = ["LICENSE", "NOTICE", "src/rastro/llm/names/SOURCE.txt"]
 authors = [{ name = "alesobDPL" }]
-keywords = ["seguridad", "auditoria", "privacidad", "semgrep"]
+keywords = ["privacidad", "datos-personales", "ley-21719", "chile", "cumplimiento", "postgresql", "mysql"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

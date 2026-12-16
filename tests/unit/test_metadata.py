@@ -18,6 +18,10 @@ PACKAGE_INIT = ROOT / "src/rastro/__init__.py"
 SOURCE = "src/rastro/llm/names/SOURCE.txt"
 LICENSE_FILES = ["LICENSE", "NOTICE", SOURCE]
 LICENSE_EXPRESSION = "Apache-2.0 AND CC-BY-4.0"
+DESCRIPTION = (
+    "Copiloto local de cumplimiento de la Ley 21.719 (Chile): "
+    "inventaría datos personales en PostgreSQL, MySQL y código."
+)
 
 
 @pytest.fixture
@@ -34,16 +38,20 @@ def test_project_metadata(settings):
     assert project["name"] == "rastro-cl"
     assert project["dynamic"] == ["version"]
     assert "version" not in project
-    assert project["description"] == (
-        "Herramienta de auditoría de seguridad para sitios web, bases de datos y código."
-    )
+    assert project["description"] == DESCRIPTION
     assert project["readme"] == "README.md"
     assert project["license"] == LICENSE_EXPRESSION
     assert project["license-files"] == LICENSE_FILES
     assert project["authors"] == [{"name": "alesobDPL"}]
-    keywords = project["keywords"]
-    assert isinstance(keywords, list) and keywords
-    assert all(isinstance(word, str) and word.strip() for word in keywords)
+    assert project["keywords"] == [
+        "privacidad",
+        "datos-personales",
+        "ley-21719",
+        "chile",
+        "cumplimiento",
+        "postgresql",
+        "mysql",
+    ]
     assert project["urls"] == {
         "Homepage": repository,
         "Source": repository,
@@ -120,7 +128,6 @@ def test_built_wheel_metadata(tmp_path):
     pytest.importorskip(
         "hatchling.__about__", minversion="1.27", reason="hatchling no está disponible sin red.",
     )
-    pytest.importorskip("build", reason="build no está disponible sin red.")
     result = subprocess.run(
         [sys.executable, "-m", "pip", "wheel", ".", "--no-deps", "--no-build-isolation",
          "--no-index", "--no-cache-dir", "--disable-pip-version-check", "-w", str(tmp_path)],
@@ -137,6 +144,7 @@ def test_built_wheel_metadata(tmp_path):
 
     assert metadata["Name"] == rastro.DIST_NAME
     assert metadata["Version"] == rastro.__version__
+    assert metadata["Summary"] == DESCRIPTION
     assert metadata["License-Expression"] == LICENSE_EXPRESSION
     assert sorted(metadata.get_all("License-File", [])) == sorted(LICENSE_FILES)
     assert "Author-email" not in metadata
