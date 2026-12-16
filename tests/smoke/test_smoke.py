@@ -61,6 +61,24 @@ else:
     assert failed_check in lines[-1]
 
 
+def test_smoke_reports_accented_stderr(tmp_path):
+    fake = tmp_path / "fake_rastro.py"
+    message = "No se encontró la migración"
+    fake.write_text(
+        f"import sys\nprint({message!r}, file=sys.stderr)\nraise SystemExit(2)\n",
+        encoding="utf-8",
+    )
+
+    result = run_smoke([sys.executable, "-I", str(fake)])
+
+    assert result.returncode == 1
+    assert result.stderr == ""
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("FALLO --version:")
+    assert message in lines[0]
+
+
 def test_smoke_real_cli():
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     result = run_smoke([sys.executable, "-c", "from rastro.cli import app; app()"], env=env)

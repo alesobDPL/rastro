@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import locale
 import subprocess
+import sys
 from pathlib import Path
 
 INSTALLED_PACKAGE = """\
@@ -35,8 +37,11 @@ def parse_command(value: str) -> list[str]:
 def run(command: list[str], cwd: Path) -> str:
     result = subprocess.run(command, cwd=cwd, capture_output=True, check=False)
     if result.returncode:
-        detail = result.stderr.decode("utf-8", errors="replace").strip()
-        raise ValueError(f"El comando terminó con código {result.returncode}. {detail}")
+        try:
+            detail = result.stderr.decode("utf-8")
+        except UnicodeDecodeError:
+            detail = result.stderr.decode(locale.getpreferredencoding(False), errors="replace")
+        raise ValueError(f"El comando terminó con código {result.returncode}. {detail.strip()}")
     return result.stdout.decode("utf-8")
 
 
@@ -126,4 +131,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raise SystemExit(main())
