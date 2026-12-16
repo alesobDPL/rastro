@@ -6,6 +6,7 @@ from typing import Annotated, NoReturn
 import typer
 from typer.core import TyperCommand
 
+from rastro import DIST_NAME, __version__
 from rastro.code.command import scan_code
 from rastro.connectors.factory import engine_for_url, open_connector
 from rastro.connectors.postgres import PostgresConnector
@@ -76,8 +77,18 @@ app.command("scan-code", cls=_ScanCodeCommand)(scan_code)
 app.command("check-migrations", cls=_CheckMigrationsCommand)(check_migrations)
 
 
+def _show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"rastro {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def main() -> None:
+def main(
+    version: Annotated[bool, typer.Option(
+        "--version", callback=_show_version, is_eager=True, help="Muestra la versión de rastro.",
+    )] = False,
+) -> None:
     """Herramienta de escaneo de bases de datos PostgreSQL o MySQL."""
 
 
@@ -196,7 +207,9 @@ def scan(
     except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
         _exit_with_error(str(exc), 2)
     except MissingDriver:
-        _exit_with_error('Para MySQL instala rastro[mysql]: pip install "rastro[mysql]".', 2)
+        _exit_with_error(
+            f'Para MySQL instala {DIST_NAME}[mysql]: pip install "{DIST_NAME}[mysql]".', 2,
+        )
     except ConnectionFailed:
         _exit_with_error(f"No se pudo conectar a {engine_name}.", 1)
     except CatalogReadError as exc:

@@ -9,6 +9,7 @@ from typing import Annotated
 
 import typer
 
+from rastro import DIST_NAME
 from rastro.code import runner
 from rastro.code.build import build_code_scan
 from rastro.code.classify import Inventory, load_inventory
@@ -87,14 +88,12 @@ def scan_code(
                 _exit_with_error("No se pudo escribir el archivo de salida.", 1)
     except typer.Exit:
         raise
-    except runner.SemgrepNotFound:
-        _exit_with_error(
-            'Para escanear código instala rastro[code]: pip install "rastro[code]".', 2,
-        )
+    except runner.SemgrepNotFound as exc:
+        _exit_with_error(str(exc), 2)
     except runner.SemgrepTooOld:
         _exit_with_error(
             "La versión de Semgrep instalada es anterior a la mínima (1.188.0); "
-            "reinstala rastro[code].", 2,
+            f"reinstala {DIST_NAME}[code].", 2,
         )
     except runner.SemgrepFailed as exc:
         _exit_with_error(f"Semgrep no pudo completar el análisis (código {exc.returncode}).", 1)
