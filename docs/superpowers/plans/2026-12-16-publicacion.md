@@ -2,7 +2,7 @@
 
 [Volver a planes](README.md) · [Spec](../specs/2026-12-16-publicacion-design.md)
 
-Estado: **Aprobado** el 2026-12-16 por el propietario («Sí, aprobar plan»), con las cuatro recomendaciones de § Preguntas. Lanzar cada lote, instalar herramientas, publicar la rama y todo lo que sale a internet siguen necesitando su sí. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas.
+Estado: **Aprobado** el 2026-12-16 por el propietario («Sí, aprobar plan»), con las cuatro recomendaciones de § Preguntas. Lanzar cada lote, instalar herramientas, publicar la rama y todo lo que sale a internet siguen necesitando su sí. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas. **Corregido** el 2026-12-16 con el sí del propietario: cómo se saltan las pruebas según la versión de `hatchling` (restricción 4 y T1) y `.gitignore` en el contenido del sdist (T4).
 
 - **Objetivo:** `pip install rastro-cl` y `docker run ghcr.io/alesobdpl/rastro` funcionan en una máquina limpia; la action instala todo con hashes; el README muestra métricas y demo.
 - **Arquitectura:** sin código nuevo de detección. Cambian los metadatos (`pyproject.toml`), dos constantes en `rastro/__init__.py`, cuatro mensajes de instalación y `--version` en la CLI. Lo demás es infraestructura de publicación fuera del paquete: locks en `requirements/`, `Dockerfile` y scripts de build en `docker/image/`, workflows en `.github/workflows/`, y pruebas estáticas y de humo en `tests/`.
@@ -16,7 +16,7 @@ Valen para todos los encargos.
 1. Pruebas primero. Solo se tocan los archivos de la tarea; lo que falte va a `dudas`. Sin commit. Ningún encargo edita `docs/`.
 2. No cambian la detección (`src/rastro/detection/**`), los contratos JSON (`schemas/`, modelos), `rastro.yml` ni `eval/` (§3). Ningún encargo lee el conjunto `sealed`.
 3. Los SHA de las actions y el digest de la imagen base **no los inventa Codex**: Sonnet los resuelve (`git ls-remote` sobre la última etiqueta estable; `docker buildx imagetools inspect` o la API del registro para el digest) y los escribe en el encargo con la versión en un comentario. Igual que en F6 (T3).
-4. Ningún encargo tiene red hacia PyPI, TestPyPI, GHCR ni GitHub. Las pruebas que construyen el paquete usan `pytest.importorskip("hatchling", minversion="1.27")` y `importorskip("build")`; lo que exige red se comprueba en la CI. Los locks: ver P1.
+4. Ningún encargo tiene red hacia PyPI, TestPyPI, GHCR ni GitHub. Las pruebas que construyen el paquete usan `pytest.importorskip("hatchling.__about__", minversion="1.27")` (`hatchling` no expone `__version__`), y además `importorskip("build")` solo las que invocan `build`; lo que exige red se comprueba en la CI. Los locks: ver P1.
 5. Ningún `run:` de un workflow contiene `${{`: las expresiones van en `env:` o `with:` (regla de F6, D13, extendida a los workflows). Toda invocación de Python en un `run:` de `action.yml` lleva `-I`.
 6. Ningún archivo nuevo lleva datos personales del propietario, rutas locales ni correo. Autoría `alesobDPL` (P1). Los fixtures son sintéticos.
 7. Identificadores en inglés y mensajes en español. ruff con `line-length` 100.
@@ -84,7 +84,7 @@ Al revisar cada lote, Claude mira primero:
   - `LICENSE` contiene «Apache License» y «Version 2.0»; `NOTICE` contiene «Copyright 2026 alesobDPL», «CC BY 4.0» y el nombre del INE;
   - el literal `"rastro-cl"` solo aparece en `src/rastro/__init__.py` dentro de `src/` (los demás usan `DIST_NAME`);
   - con `hatchling ≥ 1.27` disponible (si no, `skip`): construir el wheel con `pip wheel . --no-deps --no-build-isolation` en `tmp_path` y comprobar en `METADATA` `Name: rastro-cl`, `Version: <__version__>`, `License-Expression: Apache-2.0 AND CC-BY-4.0`, `License-File` de los tres archivos y ningún `Author-email`.
-- `test_packaging.py`: solo cambia `importorskip("hatchling", ...)` a `minversion="1.27"`, para que un hatchling viejo dé `skip` y no un fallo de PEP 639.
+- `test_packaging.py`: solo cambia `importorskip("hatchling", ...)` a `importorskip("hatchling.__about__", minversion="1.27")`, para que un hatchling viejo dé `skip` y no un fallo de PEP 639.
 
 **Verificación:** `.venv\Scripts\python.exe -m pytest tests/unit/test_metadata.py tests/unit/test_packaging.py tests/unit/code tests/unit/report` en verde (las pruebas de datos del wheel siguen pasando); `ruff check .` en verde.
 
@@ -148,7 +148,7 @@ Al revisar cada lote, Claude mira primero:
 **Interfaces (Produces)**
 - `python -I tests/package/check_dist.py DIST_DIR` sale con 0 si en `DIST_DIR` hay exactamente un `rastro_cl-<v>-py3-none-any.whl` y un `rastro_cl-<v>.tar.gz` con la misma `<v>` y:
   - el wheel contiene todos los `.py` de `src/rastro` y los datos de `EXPECTED_DATA` (constante del script: los 17 archivos no `.py`), y `rastro_cl-<v>.dist-info/licenses/` con `LICENSE`, `NOTICE` y `src/rastro/llm/names/SOURCE.txt` (ruta que use hatchling, fijada en la prueba);
-  - el sdist contiene `LICENSE`, `NOTICE`, `README.md`, `pyproject.toml`, `PKG-INFO`, `src/rastro/**` y nada más: ningún `tests/`, `eval/`, `docs/`, `.github/`, `CLAUDE.md`, `AGENTS.md`, `.env*`, `requirements/` ni `docker/`;
+  - el sdist contiene `LICENSE`, `NOTICE`, `README.md`, `pyproject.toml`, `PKG-INFO`, `.gitignore` (hatchling lo añade siempre), `src/rastro/**` y nada más: ningún `tests/`, `eval/`, `docs/`, `.github/`, `CLAUDE.md`, `AGENTS.md`, `.env*`, `requirements/` ni `docker/`;
   - con `--rebuild-from-sdist` (DP6): extrae el sdist en un temporal, construye un wheel con `python -I -m build --wheel --no-isolation` y compara con el wheel original nombre a nombre y byte a byte, salvo `RECORD`.
 - En caso contrario sale con 1 y una línea por discrepancia, sin rutas absolutas.
 
