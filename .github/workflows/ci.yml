@@ -30,3 +30,62 @@ jobs:
       - run: pytest
         env:
           RASTRO_TEST_DB_URL: postgresql://rastro:rastro_dev@localhost:54329/rastro
+
+  package:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: setup
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Construir y comprobar las distribuciones
+        run: |
+          build_venv="$RUNNER_TEMP/rastro-build"
+          python -I -m venv "$build_venv"
+          build_python="$build_venv/bin/python"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            build_python="$build_venv/Scripts/python.exe"
+          fi
+
+          "$build_python" -I -m pip install --require-hashes --no-deps -r requirements/build.lock
+          "$build_python" -I -m build --no-isolation --outdir "$RUNNER_TEMP/dist"
+          "$build_python" -I -m twine check --strict "$RUNNER_TEMP"/dist/*
+          "$build_python" -I tests/package/check_dist.py "$RUNNER_TEMP/dist" --rebuild-from-sdist
+      - name: Instalar y probar el wheel fuera del checkout
+        env:
+          SMOKE_PYTHON: ${{ steps.setup.outputs.python-path }}
+        run: |
+          expect_version="$("$SMOKE_PYTHON" -I -c '
+          from runpy import run_path
+          from sys import stdout
+
+          stdout.write(run_path("src/rastro/__init__.py")["__version__"])
+          ')"
+          wheels=("$RUNNER_TEMP"/dist/*.whl)
+          cp -R tests/smoke/fixtures "$RUNNER_TEMP/rastro-fixtures"
+          mkdir "$RUNNER_TEMP/rastro-smoke"
+          cd "$RUNNER_TEMP/rastro-smoke"
+
+          wheel_venv="$RUNNER_TEMP/rastro-wheel"
+          python -I -m venv "$wheel_venv"
+          wheel_bin="$wheel_venv/bin"
+          wheel_python="$wheel_bin/python"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            wheel_bin="$(cygpath -u "$wheel_venv/Scripts")"
+            wheel_python="$wheel_bin/python.exe"
+          fi
+          "$wheel_python" -I -m pip install "${wheels[0]}[code]"
+          PATH="$wheel_bin:$PATH" "$SMOKE_PYTHON" -I "$GITHUB_WORKSPACE/tests/smoke/smoke.py" \
+            --fixtures "$RUNNER_TEMP/rastro-fixtures" --expect-version "$expect_version" \
+            --python "$wheel_python" --forbid-root "$GITHUB_WORKSPACE" --code
