@@ -2,7 +2,7 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) ya está en `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (rastro[code])](#escaneo-de-código-rastrocode)). Ver [hoja de ruta](docs/hoja-de-ruta.md).
+> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) ya está en `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -10,24 +10,29 @@ Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos p
 - Lee una muestra pequeña de cada columna (las primeras 50 filas por defecto, con consultas de solo lectura).
 - Clasifica cada columna como **personal**, **ambigua** o **no personal**, con su categoría (identificador, contacto, financiero, salud, etc.), una confianza y los detectores que la respaldan.
 - Opcional (`--llm`): una capa de IA revisa las candidatas y solo puede **subir** el estado de una columna a personal, nunca bajarlo. Sin `--llm`, nada sale de tu máquina.
-- Escribe un reporte JSON donde los valores quedan enmascarados (contrato v4, [esquema](schemas/scan-v4.schema.json)).
+- Escribe un reporte JSON donde los valores quedan enmascarados (contrato v4, [esquema](https://github.com/alesobDPL/rastro/blob/main/schemas/scan-v4.schema.json)).
 - Incluye un dataset sintético etiquetado y un evaluador para medir la calidad de la detección con precisión y exhaustividad.
 - Con `rastro scan-code`, busca posibles fugas de datos personales en llamadas a logs y SDK de analítica en Python, JavaScript y TypeScript.
 - Con [Privacy CI](#privacy-ci), revisa las migraciones SQL y señala las columnas personales que aún requieren clasificación.
 
 ## Instalación
 
-Requiere Python 3.11 o superior y Docker (solo para la base de desarrollo).
-
 ```powershell
-pip install -e ".[dev]"
-docker compose up -d db
+pip install rastro-cl
 ```
 
-La base de desarrollo de PostgreSQL queda en `localhost:54329` con credenciales ficticias. Para MySQL, instala el extra opcional y activa el perfil de Docker descrito en [MySQL](#mysql). Rastro lee la URL de la variable de entorno `RASTRO_DB_URL` (no lee archivos `.env`; `.env.example` solo documenta el valor):
+Requiere Python 3.11 o superior. Instala el extra que necesites para escanear código, usar MySQL o activar la capa de IA.
 
 ```powershell
-$env:RASTRO_DB_URL = "postgresql://rastro:rastro_dev@localhost:54329/rastro"
+pip install "rastro-cl[code]"
+pip install "rastro-cl[mysql]"
+pip install "rastro-cl[llm]"
+```
+
+Rastro lee la URL de la base de la variable de entorno `RASTRO_DB_URL`. Si guardas la URL en un archivo `.env`, cárgala en el entorno antes de ejecutar Rastro.
+
+```powershell
+$env:RASTRO_DB_URL = "postgresql://usuario:clave@host:5432/base"
 ```
 
 ## Uso
@@ -47,16 +52,10 @@ La URL también puede venir de la variable `RASTRO_DB_URL`. El progreso sale por
 El soporte de MySQL se instala como extra opcional.
 
 ```powershell
-pip install "rastro[mysql]"
+pip install "rastro-cl[mysql]"
 ```
 
-Para desarrollo, levanta el perfil `mysql` desde la raíz del repositorio. La base `rastro` queda en `localhost:33069` con las credenciales ficticias de `.env.example`.
-
-```powershell
-docker compose --profile mysql up -d
-$env:RASTRO_DB_URL = "mysql://rastro:rastro_dev@localhost:33069/rastro"
-rastro scan --no-config -o mysql.json
-```
+Para probar el escaneo con la base del repositorio, consulta [MySQL de desarrollo](#mysql-de-desarrollo).
 
 Usa `RASTRO_DB_URL` para pasar la URL al escaneo. Si la pasas como argumento, la contraseña queda en el historial del shell y puede verse en la lista de procesos. Si omites `--schema`, Rastro escanea la base indicada en la URL. Puedes repetir `--schema` para elegir varias bases y usar `--exclude-table` con patrones de la forma `base.tabla`.
 
@@ -97,7 +96,7 @@ El comparador revisa los veredictos por columna y compara la precisión y la exh
 Está apagada por defecto. Para usarla hace falta el extra `llm` y una clave de OpenAI en la variable de entorno `OPENAI_API_KEY` (Rastro no lee archivos `.env`):
 
 ```powershell
-pip install -e ".[llm]"
+pip install "rastro-cl[llm]"
 rastro scan --llm -o reporte.json                   # modelo gpt-6-luna, esfuerzo low, tope USD 0,15
 rastro scan --llm --llm-effort none --llm-max-usd 0.05
 rastro scan --llm-dry-run peticiones.jsonl          # guarda lo que se enviaría y estima el costo, sin red ni clave
@@ -130,12 +129,12 @@ Cada escaneo incluye un puntaje de riesgo de 0 a 100 para las tablas y columnas
 evaluadas. Los niveles son bajo (menos de 35), medio (35–59), alto (60–79) y
 crítico (80–100). El reporte explica los puntajes por factor en el inventario
 y muestra cómo se calcula el riesgo. Los pesos están en
-[risk.yml](src/rastro/risk/risk.yml).
+[risk.yml](https://github.com/alesobDPL/rastro/blob/main/src/rastro/risk/risk.yml).
 
 Los cortes de nivel del reporte (bajo < 35 · medio 35–59 · alto 60–79 · crítico ≥ 80)
 corresponden a `risk_model_version` 1. El reporte los lleva escritos y no los lee del escaneo.
 
-Usa [rastro.example.yml](rastro.example.yml) como punto de partida para marcar
+Usa [rastro.example.yml](https://github.com/alesobDPL/rastro/blob/main/rastro.example.yml) como punto de partida para marcar
 falsos positivos. Cada marca se aplica a una columna o a toda una tabla si
 omites `column`. Los nombres de esquema, tabla y columna deben coincidir
 exactamente. Las marcas sin coincidencias se informan como obsoletas.
@@ -154,11 +153,13 @@ entre comillas se rechaza.
 porque aparecen en el JSON y en los reportes. Las marcas no se envían a la IA
 y las columnas marcadas quedan fuera de sus candidatas. El evaluador avisa
 cuando un escaneo aplicó marcas, porque sus métricas ya incluyen decisiones
-humanas. [eval/evaluate.py](eval/evaluate.py)
+humanas. [eval/evaluate.py](https://github.com/alesobDPL/rastro/blob/main/eval/evaluate.py)
 
 Herramienta técnica de apoyo; no es asesoría legal.
 
 ## Medir la calidad
+
+La evaluación (`eval/`) solo se puede reproducir desde un clon del repositorio.
 
 El repositorio trae un dataset sintético con cinco esquemas, 466 columnas etiquetadas junto con su definición y datos generados con Faker (semilla fija 21719):
 
@@ -236,14 +237,14 @@ En `dev` hubo 39 verdaderos positivos, 2 falsos positivos y 0 falsos negativos. 
 
 **Cómo leerlos con honestidad.** La exhaustividad de 1,000 se calcula solo sobre los casos sembrados dentro del alcance (ver [Qué no detecta](#qué-no-detecta)). `holdout` es pequeño. Con 15 casos esperados, cada caso mueve la exhaustividad unos 7 puntos porcentuales. Con 5 casos sensibles, cada uno mueve la exhaustividad en sensibles 20 puntos porcentuales. El ejemplo es sintético y lo hizo el propio proyecto. Sus cifras no equivalen a las de un repositorio real.
 
-## Escaneo de código (rastro[code])
+## Escaneo de código (extra `code`)
 
 ### Instalación y uso
 
-Desde un clon del repositorio, instala el extra `code`. Requiere Semgrep CE 1.188.0 o superior, menor que 2. Para desarrollo, usa `pip install -e ".[dev,code]"`.
+Instala el extra `code`. Requiere Semgrep CE 1.188.0 o superior, menor que 2.
 
 ```powershell
-pip install -e ".[code]"
+pip install "rastro-cl[code]"
 ```
 
 ```powershell
@@ -266,8 +267,8 @@ rastro report scan.json --code code.json
 
 El comando muestra estos mensajes según el error.
 
-- Para escanear código instala rastro[code]: `pip install "rastro[code]"`.
-- La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro[code].
+- Para escanear código instala rastro-cl[code]: pip install "rastro-cl[code]".
+- La versión de Semgrep instalada es anterior a la mínima (1.188.0); reinstala rastro-cl[code].
 - Semgrep no pudo completar el análisis (código N).
 - Semgrep superó el tiempo máximo de 300 s.
 - Semgrep no pudo arrancar: la ruta de la carpeta temporal (TMP/TEMP) es demasiado larga. Define TMP y TEMP con una ruta corta (por ejemplo C:\Temp) y vuelve a intentarlo.
@@ -381,7 +382,7 @@ personal:
     reason: "Registra información de salud"
 ```
 
-Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, `sensitive` y `minors`. Puedes añadir `marked_by` y `marked_at` (fecha YAML sin comillas). Para un falso positivo, usa `not_personal`. Una declaración `personal` prevalece sobre una marca `not_personal` de toda la tabla. Declarar la misma columna en ambas secciones es un error de configuración (código 2). Repetir una entrada en `personal:` genera un aviso. Hay un ejemplo de ambas secciones en [rastro.example.yml](rastro.example.yml).
+Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, `sensitive` y `minors`. Puedes añadir `marked_by` y `marked_at` (fecha YAML sin comillas). Para un falso positivo, usa `not_personal`. Una declaración `personal` prevalece sobre una marca `not_personal` de toda la tabla. Declarar la misma columna en ambas secciones es un error de configuración (código 2). Repetir una entrada en `personal:` genera un aviso. Hay un ejemplo de ambas secciones en [rastro.example.yml](https://github.com/alesobDPL/rastro/blob/main/rastro.example.yml).
 
 ### Usar la action en un pull request
 
@@ -487,15 +488,48 @@ Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los
 
 ## Documentación
 
-- [Estado y mapa del proyecto](docs/00-inicio.md)
-- [Arquitectura](docs/arquitectura/README.md) · [decisiones (ADR)](docs/decisiones/README.md)
-- [Diseño de F1](docs/superpowers/specs/2026-11-26-escaneo-postgres-medible-design.md) · [diseño de F2 (capa de IA)](docs/superpowers/specs/2026-11-27-capa-ia-design.md)
+- [Estado y mapa del proyecto](https://github.com/alesobDPL/rastro/blob/main/docs/00-inicio.md)
+- [Arquitectura](https://github.com/alesobDPL/rastro/blob/main/docs/arquitectura/README.md) · [decisiones (ADR)](https://github.com/alesobDPL/rastro/blob/main/docs/decisiones/README.md)
+- [Diseño de F1](https://github.com/alesobDPL/rastro/blob/main/docs/superpowers/specs/2026-11-26-escaneo-postgres-medible-design.md) · [diseño de F2 (capa de IA)](https://github.com/alesobDPL/rastro/blob/main/docs/superpowers/specs/2026-11-27-capa-ia-design.md)
 
 ## Desarrollo
+
+Instala las dependencias de desarrollo desde la raíz de un clon del repositorio.
+
+```powershell
+pip install -e ".[dev]"
+```
+
+Para desarrollar el escaneo de código, instala también el extra `code`.
+
+```powershell
+pip install -e ".[dev,code]"
+```
+
+### PostgreSQL de desarrollo
+
+Levanta la base de desarrollo con Docker. Queda en `localhost:54329` con las credenciales ficticias de `.env.example`.
+
+```powershell
+docker compose up -d db
+$env:RASTRO_DB_URL = "postgresql://rastro:rastro_dev@localhost:54329/rastro"
+```
+
+### MySQL de desarrollo
+
+Instala el [extra de MySQL](#mysql) y levanta el perfil `mysql` desde la raíz del repositorio. La base `rastro` queda en `localhost:33069` con las credenciales ficticias de `.env.example`.
+
+```powershell
+docker compose --profile mysql up -d
+$env:RASTRO_DB_URL = "mysql://rastro:rastro_dev@localhost:33069/rastro"
+rastro scan --no-config -o mysql.json
+```
+
+### Pruebas
 
 ```powershell
 pytest          # integración: base levantada y RASTRO_TEST_DB_URL (PostgreSQL) o RASTRO_TEST_MYSQL_URL (MySQL)
 ruff check .
 ```
 
-Rastro se desarrolla con agentes de IA bajo dirección y aprobación humana; las reglas están en [AGENTS.md](AGENTS.md).
+Rastro se desarrolla con agentes de IA bajo dirección y aprobación humana. Las reglas están en [AGENTS.md](https://github.com/alesobDPL/rastro/blob/main/AGENTS.md).
