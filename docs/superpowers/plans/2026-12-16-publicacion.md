@@ -4,7 +4,7 @@
 
 Estado: **Aprobado** el 2026-12-16 por el propietario («Sí, aprobar plan»), con las cuatro recomendaciones de § Preguntas. Lanzar cada lote, instalar herramientas, publicar la rama y todo lo que sale a internet siguen necesitando su sí. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas. **Corregido** el 2026-12-16 con el sí del propietario: cómo se saltan las pruebas según la versión de `hatchling` (restricción 4 y T1) y `.gitignore` en el contenido del sdist (T4).
 
-**Enmienda E1** (**Propuesto** 2026-12-16): licencias de los componentes nativos empaquetados. Añade S1 y T8b, ajusta T9, DP8, R-P4 y el lote 4. Está en [§ Enmienda E1](#enmienda-e1--componentes-nativos-empaquetados-propuesto-2026-12-16) al final; el texto Aprobado de arriba no cambia hasta que el propietario la apruebe.
+**Enmienda E1** (**Aprobado** 2026-12-16): licencias de los componentes nativos empaquetados. Añade S1 y T8b, ajusta T9, DP8, R-P4 y el lote 4. Está en [§ Enmienda E1](#enmienda-e1--componentes-nativos-empaquetados-aprobado-2026-12-16) al final. Donde difiera del texto de arriba, manda E1.
 
 - **Objetivo:** `pip install rastro-cl` y `docker run ghcr.io/alesobdpl/rastro` funcionan en una máquina limpia; la action instala todo con hashes; el README muestra métricas y demo.
 - **Arquitectura:** sin código nuevo de detección. Cambian los metadatos (`pyproject.toml`), dos constantes en `rastro/__init__.py`, cuatro mensajes de instalación y `--version` en la CLI. Lo demás es infraestructura de publicación fuera del paquete: locks en `requirements/`, `Dockerfile` y scripts de build en `docker/image/`, workflows en `.github/workflows/`, y pruebas estáticas y de humo en `tests/`.
@@ -501,7 +501,7 @@ Margen del arquitecto, **Propuestas**. Ninguna cambia D1–D14 ni P1–P4.
 - **DP5 · Locks.** `--exclude-newer` hace la regeneración determinista; la prueba sin red cubre dependencias directas y especificadores, y el job `locks` de la CI (con red) regenera y compara byte a byte. Juntos cumplen «locks al día» (§6.2.1). `uv` entra en `build.lock` para que la CI lo instale con hash.
 - **DP6 · «Wheel idéntico en contenido»** (CA3): mismos nombres y bytes en todos los miembros salvo `RECORD`.
 - **DP7 · `importlib.metadata`.** La prueba `version("rastro-cl") == __version__` corre en `smoke.py` sobre el wheel instalado, no en la suite: los worktrees de Codex usan un `.venv` con la distribución vieja (R-P2). En la suite, `test_metadata.py` compara la `Version` del `METADATA` construido.
-- **DP8 · Bibliotecas empaquetadas.** El generador falla cerrado si una biblioteca de `*.libs/` no tiene texto de licencia. Si el wheel de `psycopg-binary` no los trae, sus textos se versionan en `docker/image/licenses/<archivo>.txt` con su origen (P4).
+- **DP8 · Bibliotecas empaquetadas.** El generador falla cerrado si una biblioteca de `*.libs/` no tiene texto de licencia. Si el wheel de `psycopg-binary` no los trae, sus textos se versionan en `docker/image/licenses/<archivo>.txt` con su origen (P4). **Enmendado por E1.4** (2026-12-16).
 - **DP9 · Imagen de una etapa.** Sin etapa de build: no hay nada que compilar, y el wheel y los scripts se borran en la misma capa donde se usan.
 - **DP10 · Tag final.** `final` solo si la versión es `X.Y.Z`. Cualquier otro sufijo (`rc`, `a`, `b`, `.dev`, `.post`) se trata como no final: no publica en PyPI ni mueve `latest`. `image` espera a `publish-pypi` en los finales, para que GHCR no se adelante a PyPI.
 - **DP11 · Docker sin actions de terceros.** `docker build`/`login`/`push` por CLI: menos actions que fijar y auditar.
@@ -514,7 +514,7 @@ Margen del arquitecto, **Propuestas**. Ninguna cambia D1–D14 ni P1–P4.
 - **R-P1 · Mensaje de la capa IA.** El spec (§4) no lista `openai_client.py`, que dice `pip install -e ".[llm]"`. El plan lo cambia (DP3) y cambia su prueba.
 - **R-P2 · `.venv` y worktrees.** Al pasar de `rastro` a `rastro-cl`, el `.venv` compartido conserva la distribución vieja; `pip install -e` desde un worktree reapuntaría el `.venv` de todos. Por eso DP7 y el paso O0 de Sonnet. Hasta O0, las pruebas que construyen el wheel pueden dar `skip` con un hatchling < 1.27.
 - **R-P3 · Sin red para Codex.** Generar locks exige PyPI (P1). Todo lo que necesita Docker, red o `bash` se verifica en la CI, después de un push que decide el propietario (P3).
-- **R-P4 · Licencias empaquetadas** (R5 del spec). Si `psycopg-binary` o Semgrep no traen los textos de sus bibliotecas internas, hay que obtenerlos fuera del sandbox (P4).
+- **R-P4 · Licencias empaquetadas** (R5 del spec). Si `psycopg-binary` o Semgrep no traen los textos de sus bibliotecas internas, hay que obtenerlos fuera del sandbox (P4). **Enmendado por E1.4** (2026-12-16).
 - **R-P5 · Anclas en PyPI.** Las anclas `#…` pueden no funcionar en PyPI (R2); se verifican en O16.
 - **R-P7 · Demora del índice.** TestPyPI y PyPI pueden tardar en servir una versión recién subida; `smoke-rc` corre justo después. Mitigado con reintentos (T11) y relanzando el job (O8).
 - **R-P6 · Windows y Semgrep** (R7). El job `package` en `windows-latest` es la primera comprobación de `scan-code` fuera del checkout en un runner limpio de Windows.
@@ -536,7 +536,7 @@ Las cuatro recomendaciones quedaron **Aprobadas** el 2026-12-16 junto con el pla
 | 1 | T2, T3, T4 | T2: `src/rastro/cli.py`, `src/rastro/code/command.py`, `src/rastro/code/runner.py`, `src/rastro/llm/openai_client.py`, `tests/unit/test_install_messages.py`, `tests/unit/test_cli_version.py`, `tests/unit/code/test_command.py`, `tests/unit/test_cli_engines.py`, `tests/unit/llm/test_openai_client.py` · T3: `README.md`, `tests/unit/test_readme.py` · T4: `requirements/build.in`, `requirements/build.lock`, `tests/package/check_dist.py`, `tests/package/test_check_dist.py`, `tests/package/test_build_lock.py` | T2: `tests/unit/code/test_command.py`, `tests/unit/test_cli_engines.py`, `tests/unit/llm/test_openai_client.py` (texto de los mensajes de instalación) | 0 |
 | 2 | T5 | `.github/workflows/ci.yml`, `tests/smoke/smoke.py`, `tests/smoke/fixtures/**`, `tests/smoke/test_smoke.py`, `tests/ci/test_workflows.py` | — | 1 |
 | 3 | T6, T7, T8 | T6: `requirements/action.in`, `requirements/image.lock`, `requirements/action.lock`, `tests/package/test_runtime_locks.py` · T7: `action.yml`, `tests/ci/test_action_yml.py` · T8: `Dockerfile`, `.dockerignore`, `docker/image/verify_wheel.py`, `docker/image/third_party_notices.py`, `tests/image/test_dockerfile.py`, `tests/image/test_verify_wheel.py`, `tests/image/test_third_party_notices.py` | T7: `tests/ci/test_action_yml.py` (líneas del paso de instalación y casos negativos nuevos) | 2 (cierre de B1) |
-| 4 | T9, T10, T11 | T9: `.github/workflows/ci.yml`, `tests/ci/test_workflow_pins.py` · T10: `.github/workflows/release.yml`, `tests/ci/test_release_yml.py` · T11: `.github/workflows/post-release-smoke.yml`, `tests/ci/test_post_release_smoke.py` | — | 3 |
+| 4 | T8b, T9, T10, T11 (E1) | T8b: `docker/image/third_party_notices.py`, `tests/image/test_third_party_notices.py`, `tests/image/test_bundled_manifest.py`, borra `docker/image/licenses/psycopg_binary.libs/*` · T9: `.github/workflows/ci.yml`, `tests/ci/test_workflow_pins.py` · T10: `.github/workflows/release.yml`, `tests/ci/test_release_yml.py` · T11: `.github/workflows/post-release-smoke.yml`, `tests/ci/test_post_release_smoke.py` | T8b: `tests/image/test_third_party_notices.py` (marcador `component` en vez de `library`) | 3 y S1 en `feat/publicacion` |
 | 5 | T12 | `src/rastro/__init__.py` | — | 4 y O1–O5 |
 | 6 | T13 | `.github/assets/check-migrations.tape`, `.github/assets/demo/**`, `tests/unit/test_demo_assets.py` | — | 5 y cierre de B2 (O6–O9) |
 | 7 | T14, T15 | T14: `README.md`, `tests/unit/test_readme_release.py`, `.github/assets/check-migrations.gif` (lo graba Sonnet) · T15: `src/rastro/__init__.py` | — | 6 y el GIF |
@@ -546,6 +546,7 @@ Notas:
 - `test_workflows.py` (T5) y `test_workflow_pins.py` (T9) se aplican a todo `*.yml` de `.github/workflows/`, así que en el lote 4 cada tarea debe cumplirlos con su propio archivo; no comparten archivos.
 - T6 genera los locks con la `--exclude-newer` de `build.lock`, para que el `hatchling` sea el mismo.
 - T10 y T11 siguen en el mismo lote sin compartir archivos: `smoke-rc` (T10) depende solo de la ruta y los inputs de `post-release-smoke.yml`, fijados en este plan (DP14). La revisión del lote comprueba que coinciden.
+- Con E1 el lote 4 tiene cuatro tareas y el máximo es de tres encargos en paralelo: la cuarta se lanza cuando termine una.
 
 ## Dependencias nuevas
 
@@ -554,7 +555,7 @@ Notas:
 
 ---
 
-## Enmienda E1 · Componentes nativos empaquetados (**Propuesto** 2026-12-16)
+## Enmienda E1 · Componentes nativos empaquetados (**Aprobado** 2026-12-16)
 
 Desarrolla el [ajuste del spec](../specs/2026-12-16-publicacion-licencias-terceros-design.md), cuyas decisiones (alternativa A, DL1–DL5) aprobó el propietario el 2026-12-16. Esta enmienda es **Propuesta** hasta su sí. No cambia D1–D14 ni P1–P4. Dos ajustes de detalle respecto al §5.1 de ese spec, con el mismo efecto: el nombre del texto se deriva de `project` y `version` en vez de ir en una columna `texto`, y el inventario es una opción del generador (`--inventory`) en vez de un script aparte (con `python -I`, un script no puede importar otro de su carpeta).
 
