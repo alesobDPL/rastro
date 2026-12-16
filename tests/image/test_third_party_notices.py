@@ -85,6 +85,32 @@ def test_missing_and_supplemented(tmp_path, site):
     assert (checked.returncode, checked.stdout, checked.stderr) == (0, "", "")
 
 
+def test_library_with_alphanumeric_so_version(tmp_path):
+    site = tmp_path / "site-packages"
+    library = "demo.libs/libdemo.so.1.0.2k"
+    relative = "demo.libs/libdemo.txt"
+    write(site / library, "")
+    write(site / "demo.libs/.load-order-demo", "")
+    missing = run("--path", site)
+    assert missing.returncode == 1
+    assert missing.stdout == ""
+    assert missing.stderr.splitlines() == [
+        f"Falta texto de licencia: biblioteca {library} (añade {relative})"
+    ]
+
+    licenses = tmp_path / "textos"
+    supplement(licenses, relative)
+    result = run("--path", site, "--licenses-dir", licenses)
+    assert result.returncode == 0, result.stderr
+    marker = f"{MARK}library {library}\n"
+    assert marker in result.stdout
+    notices = tmp_path / "avisos.txt"
+    write(notices, result.stdout.split(marker)[0])
+    checked = run("--path", site, "--check", notices)
+    assert checked.returncode == 1
+    assert checked.stderr.splitlines() == [f"Falta bloque de licencia: biblioteca {library}"]
+
+
 @pytest.mark.parametrize(
     "content",
     [

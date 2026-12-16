@@ -29,7 +29,9 @@ def inventory(paths):
     libraries = {}
     for root in dict.fromkeys(paths):
         for path in root.glob("*.libs/*"):
-            if path.is_file() and re.search(r"\.(so(?:\.\d+)*|dll|dylib|pyd)$", path.name, re.I):
+            name = path.name.lower()
+            is_library = ".so." in name or name.endswith((".so", ".dll", ".dylib", ".pyd"))
+            if is_library and path.is_file():
                 libraries.setdefault(path.relative_to(root).as_posix(), path)
     return dict(sorted(distributions.items())), dict(sorted(libraries.items()))
 
