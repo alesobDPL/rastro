@@ -1,0 +1,59 @@
+{
+  "schema_version": "4",
+  "rastro_version": "0.1.0",
+  "started_at": "2026-01-01T00:00:00Z",
+  "finished_at": "2026-01-01T00:00:01Z",
+  "source": {
+    "engine": "postgresql",
+    "host": null,
+    "port": null,
+    "database": "clinica_sintetica",
+    "user": "usuario_sintetico"
+  },
+  "settings": {
+    "sample_size": 25,
+    "schemas": ["public"],
+    "excluded_tables": [],
+    "layers": ["name"]
+  },
+  "summary": {
+    "tables": 1,
+    "columns": 1,
+    "personal": 1,
+    "sensitive": 1,
+    "ambiguous": 0,
+    "failed_tables": 0
+  },
+  "tables": [
+    {
+      "schema": "public",
+      "name": "mascotas",
+      "estimated_rows": 0,
+      "sampled_rows": 0,
+      "error": null,
+      "columns": [
+        {
+          "name": "diagnostico_mascota",
+          "data_type": "text",
+          "nullable": true,
+          "null_ratio": null,
+          "status": "personal",
+          "sensitive": true,
+          "categories": ["sensitive"],
+          "masked_samples": [],
+          "findings": [
+            {
+              "category": "sensitive",
+              "subcategory": "health",
+              "sensitivity": "high",
+              "confidence": 0.9,
+              "detector": "name",
+              "rule_id": "salud_sintetica",
+              "evidence": "Nombre de columna sintético"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
