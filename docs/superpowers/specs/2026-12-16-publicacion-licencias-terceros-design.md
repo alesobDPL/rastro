@@ -2,7 +2,7 @@
 
 [Volver a specs](README.md) · [Spec de F7](2026-12-16-publicacion-design.md) · [Plan de F7](../plans/2026-12-16-publicacion.md)
 
-Estado: **Propuesto** 2026-12-16 (arquitecto). No modifica el texto **Aprobado** del spec ni del plan de F7: lo completa. Hasta que el propietario lo apruebe, nada de aquí vale como decisión. **No es asesoría legal** (R5 del spec): donde se habla de obligaciones de una licencia, se dice qué está comprobado y qué es supuesto.
+Estado: **Aprobado** 2026-12-16 por el propietario: las recomendaciones de §6 (decisiones de §9) y la descarga de los textos de §7 (tarea S1). Los cambios al plan de §7 se aprueban con el plan. No modifica el texto **Aprobado** del spec ni del plan de F7: lo completa. **No es asesoría legal** (R5 del spec): donde se habla de obligaciones de una licencia, se dice qué está comprobado y qué es supuesto.
 
 ## 1. Problema
 
@@ -145,8 +145,10 @@ Ninguno toca el texto Aprobado; se añadirían como enmienda con el sí del prop
 
 | # | Decisión | Estado |
 | --- | --- | --- |
-| DL1 | Alternativa A (textos versionados + generador generalizado con SHA-256) | **Propuesto** |
-| DL2 | Manifiesto `bundled.csv` y textos por proyecto; migrar los 14 de `psycopg_binary.libs/` | **Propuesto** |
-| DL3 | Código fuente de las bibliotecas copyleft: enlace a SRPM y tarball; copia propia a decidir antes de B3 | **Propuesto** |
-| DL4 | Residuo estático aceptado y documentado | **Propuesto** |
-| DL5 | Avisos adicionales para libffi, OpenSSL de `cryptography` y el vendorizado de `openai` | **Propuesto** |
+| DL1 | Alternativa A (textos versionados + generador generalizado con SHA-256) | **Aprobado** 2026-12-16 |
+| DL2 | Manifiesto `bundled.csv` y textos por proyecto; migrar los 14 de `psycopg_binary.libs/` | **Aprobado** 2026-12-16 |
+| DL3 | Código fuente de las bibliotecas copyleft (GCC incluidas): enlace a SRPM y tarball para rc1 | **Aprobado** 2026-12-16 |
+| DL4 | Residuo estático aceptado y documentado | **Aprobado** 2026-12-16 |
+| DL5 | Avisos adicionales para libffi, OpenSSL de `cryptography` y el vendorizado de `openai` | **Aprobado** 2026-12-16 |
+
+**Pendiente:** decidir antes de B3 si además se adjuntan copias de los SRPM a cada GitHub Release.
