@@ -1,10 +1,26 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "rastro"
-version = "0.1.0"
+name = "rastro-cl"
+dynamic = ["version"]
+description = "Herramienta de auditoría de seguridad para sitios web, bases de datos y código."
+readme = "README.md"
+license = "Apache-2.0 AND CC-BY-4.0"
+license-files = ["LICENSE", "NOTICE", "src/rastro/llm/names/SOURCE.txt"]
+authors = [{ name = "alesobDPL" }]
+keywords = ["seguridad", "auditoria", "privacidad", "semgrep"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 requires-python = ">=3.11"
 dependencies = [
     "typer>=0.12",
@@ -27,6 +43,17 @@ dev = [
 
 [project.scripts]
 rastro = "rastro.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/alesobDPL/rastro"
+Source = "https://github.com/alesobDPL/rastro"
+Issues = "https://github.com/alesobDPL/rastro/issues"
+
+[tool.hatch.version]
+path = "src/rastro/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/rastro", "LICENSE", "NOTICE", "README.md", "pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rastro"]

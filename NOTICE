@@ -1,0 +1,10 @@
+rastro
+Copyright 2026 alesobDPL
+
+El código de rastro se distribuye bajo la licencia Apache-2.0.
+
+Los archivos ine_nombres.csv e ine_apellidos.csv se distribuyen bajo CC BY 4.0.
+Estos CSV del INE no se distribuyen bajo la licencia Apache-2.0.
+
+Fuente: Instituto Nacional de Estadística (España), «Apellidos y nombres más frecuentes». Ficheros: `apellidos_frecuencia.xls` (https://www.ine.es/daco/daco42/nombyapel/apellidos_frecuencia.xls) y `nombres_por_edad_media.xlsx` (https://www.ine.es/daco/daco42/nombyapel/nombres_por_edad_media.xlsx).
+Licencia: CC BY 4.0 (Aviso legal del INE: https://www.ine.es/dyngs/AYU/index.htm?cid=125). Atribución: «Fuente: Sitio web del INE: www.ine.es. Elaboración propia: filtrado por frecuencia y normalización». El INE no patrocina ni respalda este uso.
