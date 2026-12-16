@@ -2,7 +2,7 @@
 
 [Volver a specs](README.md) · [Hoja de ruta](../../hoja-de-ruta.md)
 
-Estado: **Propuesto** (2026-12-16). Las decisiones de base las **aprobó** el propietario el 2026-12-16 («Sí, todas»): enfoque B en tres entregas, distribución `rastro-cl`, licencia Apache-2.0, imagen en GHCR con `[code]`, Trusted Publishing con ensayo en TestPyPI, action instalada desde el wheel publicado con `--require-hashes`, versión `0.1.0` con tag `v0.1.0` y demo con GIF más el PR 1 de `rastro-demo`. Lo que este spec añade por encima de eso está **Propuesto**, y lo que solo puede decidir el propietario está marcado **Pendiente** (§12).
+Estado: **Aprobado** 2026-12-16. El propietario aprobó primero las decisiones de base («Sí, todas») y después el spec completo («Sí, aprobar todo»), con las recomendaciones de P1–P4. En P4 eligió la opción S, que cambia en D6 el «wheel publicado» (§12).
 
 ## 1. Intención
 
@@ -20,7 +20,7 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
 4. Un workflow de publicación con Trusted Publishing (OIDC), sin tokens guardados, con entornos protegidos y ensayo previo en TestPyPI.
 5. Una imagen `ghcr.io/alesobdpl/rastro` con `[code]`, base fijada por digest, usuario sin privilegios y avisos de licencia de todo lo que redistribuye.
 6. La cadena de suministro queda fijada:
-   - la action instala con `--require-hashes` desde un lock versionado (cierra D22/N6 de F6), según la opción W o S de §6.3.3 (P4);
+   - la action instala con `--require-hashes` desde un lock versionado (cierra D22/N6 de F6), con la opción S de §6.3.3 (P4);
    - las actions de `.github/workflows/` quedan fijadas por SHA.
 7. El README muestra al principio las métricas medidas, el GIF de `check-migrations` y el enlace al PR 1 de `rastro-demo`, y se lee bien también en PyPI.
 
@@ -28,7 +28,7 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
 
 - Vídeo de demo.
 - Publicar la action en GitHub Marketplace.
-- Imagen multiarquitectura: en 0.1.0, solo `linux/amd64` (Propuesto).
+- Imagen multiarquitectura: en 0.1.0, solo `linux/amd64` (D13).
 - Conda, Homebrew, winget u otros canales.
 - Dependabot o Renovate, firmas con Sigstore/cosign y SBOM. Las attestations de PyPI (PEP 740) las genera la action de publicación por defecto y se aceptan, pero no son un objetivo.
 - Medir de nuevo el conjunto sellado o la capa IA (§6.3).
@@ -98,8 +98,8 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
 1. **Locks con hashes.**
    - `requirements/build.lock`, que viene de B1.
    - `requirements/image.lock`: **solo las dependencias** de rastro con los extras de la imagen, compiladas desde `pyproject.toml`, para Linux y Python 3.12. No contiene `rastro-cl`: no se puede fijar el hash de una versión que todavía no existe.
-   - `requirements/action.lock`, para Linux y macOS con Python 3.12. Su contenido depende de P4 (§6.3.3): con la opción S, las dependencias de rastro sin extras más `hatchling`; con la opción W, `rastro-cl` y sus dependencias, y se genera en B3, después de publicar.
-   - Se generan con `uv pip compile --universal --generate-hashes` (Propuesto). Así no se pierden dependencias condicionadas por la plataforma, aunque el lock se genere en Windows.
+   - `requirements/action.lock`, para Linux y macOS con Python 3.12. Contiene las dependencias de rastro sin extras más `hatchling` (opción S, §6.3.3). No contiene `rastro-cl`.
+   - Se generan con `uv pip compile --universal --generate-hashes` (D11). Así no se pierden dependencias condicionadas por la plataforma, aunque el lock se genere en Windows.
    - Una prueba comprueba que los locks están al día con `pyproject.toml`.
 2. **Workflow `release.yml`.** Se dispara al hacer push de un tag `v*`.
    - Job `build`, sin permisos de escritura. Comprueba que el tag es igual a `v` + `__version__`, construye una sola vez (`--no-isolation`) y sube los artefactos junto con un `SHA256SUMS` de esos archivos, que exporta también como salida del job.
@@ -116,7 +116,7 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
    - Usuario sin privilegios (uid 10001), `WORKDIR /work`, `ENTRYPOINT ["rastro"]`.
    - Tags: la versión exacta (`0.1.0`), y `latest` **solo con tags finales**. Un tag de ensayo (`0.1.0rc1`) publica solo su propio tag y nunca mueve `latest`. En el README se recomienda fijar por digest.
    - Etiquetas OCI `org.opencontainers.image.source`, `.version` y `.licenses = "Apache-2.0 AND CC-BY-4.0"`.
-   - Extras: `[code]` está aprobado; incluir también `[mysql]` y `[llm]` queda Pendiente (P2).
+   - Extras: `[code]`, `[mysql]` y `[llm]` (D4 y P2).
 4. **Avisos de licencia en la imagen.** En `/usr/share/doc/rastro/` van:
    - `LICENSE` y `NOTICE` de rastro;
    - `THIRD_PARTY_NOTICES.txt`, generado en el build, con nombre, versión, licencia y URL del código fuente de cada distribución instalada, y los textos de licencia de cada una (incluidas las de LGPL-3.0 de `psycopg` y `psycopg-binary`, la de LGPL-2.1 de Semgrep y las de las bibliotecas que `psycopg-binary` trae dentro).
@@ -134,23 +134,20 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
 
 1. Se cambia `__version__` a `0.1.0`; merge a `main` y push del tag `v0.1.0`, con un sí del propietario para cada paso. El propietario aprueba el despliegue en el entorno `pypi`. Se publican PyPI y GHCR.
 2. **Máquina limpia.** Un workflow `post-release-smoke`, lanzado a mano, en `ubuntu-latest` y `windows-latest`, sin checkout: `pip install "rastro-cl[code]==0.1.0"` desde PyPI y las pruebas de humo. Para la imagen: `docker pull` por digest y las mismas pruebas.
-3. **Cómo instala la action (cierra D22/N6).** Hay dos opciones; la decisión es del propietario (P4).
-   - **Opción W (la que se aprobó en D6): el wheel publicado.** `action.lock` incluye `rastro-cl==X` con sus hashes de PyPI, y la action hace `pip install --require-hashes --only-binary=:all: --no-deps -r action.lock`. Consecuencias:
-     - La action ya no ejecuta el código del SHA que el usuario fijó, sino el paquete publicado que nombra el lock de ese SHA.
-     - Los cambios en `src/` entre una versión y otra no llegan a la action hasta que se publica.
-     - La CI tiene que probar la action contra un wheel construido del mismo commit antes de publicar, y hay un orden obligado: subir la versión, publicar, y solo después regenerar `action.lock` e integrarlo (la ventana de R6).
-     - D22 se cierra en B3.
-   - **Opción S (recomendada): el código del SHA, con hashes.**
-     1. `pip install --require-hashes --only-binary=:all: --no-deps -r action.lock`: las dependencias más `hatchling`, todas con hash.
-     2. `pip install --no-deps --no-build-isolation "$GITHUB_ACTION_PATH"`: el checkout del SHA, construido con ese hatchling fijado.
+3. **Cómo instala la action (cierra D22/N6): opción S, el código del SHA con hashes** (P4).
+   1. `pip install --require-hashes --only-binary=:all: --no-deps -r action.lock`: las dependencias más `hatchling`, todas con hash.
+   2. `pip install --no-deps --no-build-isolation "$GITHUB_ACTION_PATH"`: el checkout del SHA, construido con ese hatchling fijado.
 
-     Conserva lo que el usuario fija (el SHA es exactamente el código que se ejecuta), no depende de publicar ni de un orden de pasos, y todo lo que se descarga lleva hash. Por eso puede ir en **B2** y cierra D22 antes de publicar. Cuesta unos segundos de build por ejecución.
-   - En las dos opciones se ajustan las pruebas de `action.yml`. Una prueba exige `--require-hashes`, y en la opción S también `--no-build-isolation`. La regeneración de `action.lock` cuando cambian las dependencias la comprueba la prueba de «locks al día» (§6.2.1).
-4. **Demo otra vez.** Se actualiza `rastro-demo` al SHA nuevo, con un sí del propietario para el push, y el PR 1 (o uno nuevo equivalente) vuelve a pasar con la action instalando con hashes, según la opción que se elija en P4. Con la opción S, esta comprobación puede adelantarse a B2.
+   Conserva lo que el usuario fija (el SHA es exactamente el código que se ejecuta), no depende de publicar ni de un orden de pasos, y todo lo que se descarga lleva hash. Por eso va en **B2** y cierra D22 antes de publicar. Cuesta unos segundos de build por ejecución.
+
+   Se ajustan las pruebas de `action.yml`: una exige `--require-hashes` y `--no-build-isolation`. La regeneración de `action.lock` cuando cambian las dependencias la comprueba la prueba de «locks al día» (§6.2.1).
+
+   Se descartó la opción W (instalar el wheel publicado, como decía D6): la action dejaría de ejecutar el código del SHA fijado, los cambios en `src/` no llegarían hasta la siguiente publicación, habría un orden obligado entre publicar y regenerar el lock, y D22 no se cerraría hasta B3.
+4. **Demo otra vez.** Se actualiza `rastro-demo` al SHA nuevo, con un sí del propietario para el push, y el PR 1 (o uno nuevo equivalente) vuelve a pasar con la action instalando con hashes. Esta comprobación puede adelantarse a B2.
 5. **README.**
    - Al principio, una tabla corta de **métricas medidas**, con fecha, versión y partición, tomada de las cifras que ya están en el README: reglas en `holdout`; capa IA en el sellado; escaneo de código; migraciones. Se dice cuál estima mejor el rendimiento en una base desconocida, y se enlaza a la sección completa.
    - Como comprobación de reproducibilidad, se vuelve a ejecutar con `0.1.0` solo la evaluación **sin IA** de `dev` y `holdout`. Si una cifra cambia, se informa al propietario y no se actualiza en silencio. No se vuelve a medir el sellado ni la capa IA (coste, y para no gastar el sellado).
-   - El GIF de `check-migrations` (≤ 2 MB, solo datos sintéticos de la demo) va en `.github/assets/`, generado con un script de grabación versionado (la herramienta, Propuesta, es VHS; si exige bajar una imagen o un binario de terceros, se pide permiso entonces). También el enlace al PR 1 de `rastro-demo`.
+   - El GIF de `check-migrations` (≤ 2 MB, solo datos sintéticos de la demo) va en `.github/assets/`, generado con un script de grabación versionado (la herramienta es VHS; si exige bajar una imagen o un binario de terceros, se pide permiso entonces). También el enlace al PR 1 de `rastro-demo`.
 6. **GitHub Release** `v0.1.0`, con notas breves; la crea el propietario o se crea con su sí.
 7. Nota de arquitectura `docs/arquitectura/publicacion.md` y bitácora (Claude).
 
@@ -185,17 +182,12 @@ La promesa de privacidad no cambia. Ni la publicación ni la imagen añaden tele
 14. **«Terminada cuando» de la hoja de ruta, parte 1:** `post-release-smoke` pasa en `ubuntu-latest` y `windows-latest` instalando desde PyPI, sin checkout.
 15. **Parte 2:** el README muestra la tabla de métricas medidas, con fecha y partición, el GIF y el enlace al PR 1; en la página de PyPI se ven bien el GIF y los enlaces.
 16. La evaluación sin IA de `dev` y `holdout` con `0.1.0` coincide con las cifras del README, o la diferencia se ha informado al propietario.
-17. `action.yml` instala todo lo descargado desde `requirements/action.lock` con `--require-hashes --only-binary=:all: --no-deps`.
-    - Con la opción S, además, instala el checkout con `--no-deps --no-build-isolation`, usando el hatchling del lock.
-    - Con la opción W, el lock nombra `rastro-cl` con una versión exacta, y la CI ha probado la action contra el wheel del mismo commit antes de publicar.
-
-    `rastro-demo` pasa con el SHA nuevo. Con esto **D22/N6 quedan cerrados**: en B2 con S, en B3 con W.
+17. `action.yml` instala todo lo descargado desde `requirements/action.lock` con `--require-hashes --only-binary=:all: --no-deps`, y después el checkout con `--no-deps --no-build-isolation`, usando el hatchling del lock. `rastro-demo` pasa con el SHA nuevo. Con esto **D22/N6 quedan cerrados** (el cambio se hace en B2).
 
 ## 8. Tareas que solo puede hacer el propietario
 
 | Momento | Tarea |
 | --- | --- |
-| Antes de cerrar B1 | Confirmar la autoría y la línea de copyright (P1), la expresión de licencia de §6.1.3 y los extras de la imagen (P2) |
 | Antes del ensayo de B2 | Crear las cuentas de PyPI y TestPyPI, con 2FA |
 | Antes del ensayo de B2 | Registrar en las dos un *pending publisher*: repo `alesobDPL/rastro`, workflow `release.yml`, entornos `testpypi` y `pypi` |
 | Antes del ensayo de B2 | Crear en GitHub los entornos `testpypi` y `pypi`, con él como revisor obligatorio y solo tags `v*` |
@@ -230,11 +222,7 @@ Desde `0.1.0`, `rastro.yml` y los JSON Schema (`schemas/`) cuentan como público
 - **R3 · Peso de la imagen.** Semgrep la hace pesada (cientos de MB). Es aceptable en 0.1.0, y el README lo dice.
 - **R4 · Universalidad de los locks.** Si `uv --universal` no resuelve alguna dependencia con marcadores de plataforma, la action o la imagen fallan al instalar. Las pruebas de humo en el runner real lo detectan.
 - **R5 · Cumplimiento de licencias.** La imagen redistribuye LGPL-3.0, LGPL-2.1 y lo que lleva dentro `psycopg-binary`. El diseño cubre los textos, los avisos y el acceso al código fuente, pero no es asesoría legal: la responsabilidad es del propietario.
-- **R6 · Solo con la opción W.**
-  - Entre la subida y la integración del lock, la action del tag `v0.1.0` sigue instalando desde el código fuente sin fijar (D22).
-  - A partir de entonces, el SHA fijado deja de ser el código que se ejecuta, y los cambios en `src/` no llegan a la action hasta la siguiente publicación.
-
-  La opción S evita las dos cosas.
+- **R6 · Retirado.** Solo aplicaba a la opción W, descartada en P4.
 - **R7 · Semgrep en Windows.** Funciona en las pruebas, pero depende de la ruta de `TMP`. El README ya lo documenta.
 
 ## 12. Decisiones
@@ -246,16 +234,16 @@ Desde `0.1.0`, `rastro.yml` y los JSON Schema (`schemas/`) cuentan como público
 | D3 | Licencia Apache-2.0 para el código | **Aprobado** 2026-12-16 |
 | D4 | Imagen en GHCR con `[code]` y base fijada por digest | **Aprobado** 2026-12-16 |
 | D5 | Trusted Publishing con entornos protegidos y ensayo en TestPyPI | **Aprobado** 2026-12-16 |
-| D6 | La action instala el wheel publicado con versión exacta y `--require-hashes` desde un lock; las actions de la CI se fijan por SHA en B2 | **Aprobado** 2026-12-16; la parte de «wheel publicado» se revisa en P4 |
+| D6 | La action instala sus dependencias con `--require-hashes` desde un lock (en lugar del wheel publicado, ver P4); las actions de la CI se fijan por SHA en B2 | **Aprobado** 2026-12-16; modificado por P4 el mismo día |
 | D7 | Primera versión `0.1.0`, en un solo sitio, tag `v0.1.0` | **Aprobado** 2026-12-16 |
 | D8 | Demo: GIF de `check-migrations` y PR 1 de `rastro-demo`; sin vídeo | **Aprobado** 2026-12-16 |
-| D9 | Expresión `Apache-2.0 AND CC-BY-4.0` en los metadatos y en la imagen; `NOTICE` con la atribución del INE | Propuesto |
-| D10 | `DIST_NAME` único para los mensajes de instalación; `rastro --version` | Propuesto |
-| D11 | Locks con `uv pip compile --universal --generate-hashes` | Propuesto |
-| D12 | Ensayo con `0.1.0rc1`, que publica en TestPyPI y GHCR pero no en PyPI | Propuesto |
-| D13 | Imagen solo `linux/amd64`, usuario no root, `THIRD_PARTY_NOTICES.txt` generado y probado | Propuesto |
-| D14 | Comprobación de reproducibilidad: solo reglas, en `dev` y `holdout`; sin volver a medir el sellado ni la IA | Propuesto |
-| P1 | Autoría `alesobDPL` sin correo, y copyright «Copyright 2026 alesobDPL» en `LICENSE`/`NOTICE` | **Pendiente** (propietario) |
-| P2 | ¿La imagen incluye también `[mysql]` (PyMySQL, MIT) y `[llm]` (openai, Apache-2.0)? Recomendación: **sí**, para que `scan` funcione con MySQL y con `--llm` sin otra imagen | **Pendiente** (propietario) |
-| P3 | Nombre de reserva si `rastro-cl` se ocupa (R1). Recomendación: `rastro-pii`, siempre con un sí antes de subir | **Pendiente** (propietario) |
-| P4 | Cómo instala la action (§6.3.3): W, el wheel publicado (lo aprobado en D6), o S, el checkout del SHA con dependencias y hatchling desde `action.lock` con hashes. Recomendación: **S**, que conserva la semántica del SHA, no depende del orden de publicación y cierra D22 en B2. Si se elige S, se modifica D6 en ese punto | **Pendiente** (propietario) |
+| D9 | Expresión `Apache-2.0 AND CC-BY-4.0` en los metadatos y en la imagen; `NOTICE` con la atribución del INE | **Aprobado** 2026-12-16 |
+| D10 | `DIST_NAME` único para los mensajes de instalación; `rastro --version` | **Aprobado** 2026-12-16 |
+| D11 | Locks con `uv pip compile --universal --generate-hashes` | **Aprobado** 2026-12-16 |
+| D12 | Ensayo con `0.1.0rc1`, que publica en TestPyPI y GHCR pero no en PyPI | **Aprobado** 2026-12-16 |
+| D13 | Imagen solo `linux/amd64`, usuario no root, `THIRD_PARTY_NOTICES.txt` generado y probado | **Aprobado** 2026-12-16 |
+| D14 | Comprobación de reproducibilidad: solo reglas, en `dev` y `holdout`; sin volver a medir el sellado ni la IA | **Aprobado** 2026-12-16 |
+| P1 | Autoría `alesobDPL` sin correo, y copyright «Copyright 2026 alesobDPL» en `LICENSE`/`NOTICE` | **Aprobado** 2026-12-16 |
+| P2 | La imagen incluye también `[mysql]` (PyMySQL, MIT) y `[llm]` (openai, Apache-2.0), para que `scan` funcione con MySQL y con `--llm` sin otra imagen | **Aprobado** 2026-12-16 |
+| P3 | Nombre de reserva si `rastro-cl` se ocupa (R1): `rastro-pii`, siempre con un sí antes de subir | **Aprobado** 2026-12-16 |
+| P4 | Cómo instala la action (§6.3.3): opción S, el checkout del SHA con dependencias y hatchling desde `action.lock` con hashes. Modifica D6 | **Aprobado** 2026-12-16 |
