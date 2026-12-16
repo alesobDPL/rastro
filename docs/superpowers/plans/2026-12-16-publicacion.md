@@ -2,7 +2,7 @@
 
 [Volver a planes](README.md) · [Spec](../specs/2026-12-16-publicacion-design.md)
 
-Estado: **Propuesto** el 2026-12-16 (borrador del arquitecto). No autoriza implementar. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas.
+Estado: **Aprobado** el 2026-12-16 por el propietario («Sí, aprobar plan»), con las cuatro recomendaciones de § Preguntas. Lanzar cada lote, instalar herramientas, publicar la rama y todo lo que sale a internet siguen necesitando su sí. El spec está **Aprobado** el 2026-12-16 con D1–D14 y P1–P4; este plan no cambia ninguna de esas decisiones. Lo que el spec deja abierto se resuelve en § Decisiones del plan (DP), como margen del arquitecto, y lo que no se puede planificar tal como está va en § Preguntas.
 
 - **Objetivo:** `pip install rastro-cl` y `docker run ghcr.io/alesobdpl/rastro` funcionan en una máquina limpia; la action instala todo con hashes; el README muestra métricas y demo.
 - **Arquitectura:** sin código nuevo de detección. Cambian los metadatos (`pyproject.toml`), dos constantes en `rastro/__init__.py`, cuatro mensajes de instalación y `--version` en la CLI. Lo demás es infraestructura de publicación fuera del paquete: locks en `requirements/`, `Dockerfile` y scripts de build en `docker/image/`, workflows en `.github/workflows/`, y pruebas estáticas y de humo en `tests/`.
@@ -518,6 +518,8 @@ Margen del arquitecto, **Propuestas**. Ninguna cambia D1–D14 ni P1–P4.
 - **R-P6 · Windows y Semgrep** (R7). El job `package` en `windows-latest` es la primera comprobación de `scan-code` fuera del checkout en un runner limpio de Windows.
 
 ## Preguntas para el propietario
+
+Las cuatro recomendaciones quedaron **Aprobadas** el 2026-12-16 junto con el plan.
 
 - **P1 · Quién genera los locks.** Codex no tiene red a PyPI. **Recomendación:** antes de lanzar T4 y T6, que Sonnet escriba los `.in` de cada tarea, genere sus locks con `uv pip compile` (los comandos de T4 y T6) y los commitee en `feat/publicacion`; en esos encargos `.in` y locks son lectura, no entrega, y Codex escribe y pasa las pruebas sobre ellos. `uv` no está instalado en este equipo: instalarlo necesita el sí del propietario en su momento.
 - **P2 · «Sin checkout» del ensayo y de `post-release-smoke`.** El spec (§6.2.6.1) pide instalar desde `image.lock` «sin checkout», pero el lock y los fixtures están en el repo. **Recomendación:** checkout disperso solo de `tests/smoke` y `requirements/image.lock` en otra carpeta, que nunca se instala, con la comprobación de que `rastro.__file__` está en `site-packages`.
