@@ -1,3 +1,4 @@
+import ast
 import re
 from pathlib import Path
 
@@ -14,12 +15,17 @@ PINS = {
 }
 SMOKE_WORKFLOW = "./.github/workflows/post-release-smoke.yml"
 FINAL = "needs.build.outputs.final == 'true'"
-NON_FINAL = "needs.build.outputs.final != 'true'"
 BUILD_VERSION = "${{ needs.build.outputs.version }}"
 IMAGE_CONDITION = (
     "always() && needs.build.result == 'success' && needs.publish-testpypi.result == 'success' "
     "&& (needs.publish-pypi.result == 'success' || "
     "(needs.build.outputs.final != 'true' && needs.publish-pypi.result == 'skipped'))"
+)
+CONDITION_TOKEN = re.compile(
+    r"(?P<status>always\(\)|!cancelled\(\))|"
+    r"needs\.(?P<job>[\w-]+)\.(?P<field>result|outputs\.[\w-]+)"
+    r"\s*(?P<operator>==|!=)\s*'(?P<value>[\w-]+)'|"
+    r"&&|\|\||[()]|(?P<unknown>\S)"
 )
 
 
@@ -63,8 +69,6 @@ def test_release_trigger_permissions_and_pins(workflow):
             assert action in PINS
             if action.startswith("actions/checkout@"):
                 assert entry["with"]["persist-credentials"] is False
-            if action.startswith("actions/setup-python@"):
-                assert entry["with"] == {"python-version": "3.11"}
 
 
 def classify_tag(tag, source, patterns):
@@ -107,6 +111,7 @@ def test_build_validates_tag_and_uploads_tested_distributions(workflow):
     checkout, setup, metadata, package, smoke, manifest, upload = build["steps"]
     assert checkout["uses"].startswith("actions/checkout@")
     assert setup["uses"].startswith("actions/setup-python@")
+    assert setup["with"] == {"python-version": "3.11"}
     assert build["outputs"] == {
         "version": "${{ steps.metadata.outputs.version }}",
         "final": "${{ steps.metadata.outputs.final }}",
@@ -164,7 +169,7 @@ def test_consumers_verify_same_artifact_before_use(workflow):
         steps = jobs[name]["steps"]
         if name == "image":
             assert steps[0]["uses"].startswith("actions/checkout@")
-            steps = steps[1:]
+            steps = steps[2:]
         download, verify = steps[:2]
         assert download["uses"].startswith("actions/download-artifact@")
         assert download["with"] == {"name": "distributions"}
@@ -198,23 +203,50 @@ def test_trusted_publishing(workflow, environment):
     assert publish["with"] == inputs
 
 
-def test_image_smoke_login_push_and_digest(workflow):
+def test_image_sets_up_python_before_smoke(workflow):
+    steps = workflow["jobs"]["image"]["steps"]
+    setup_index, = (
+        index for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("actions/setup-python@")
+    )
+    assert steps[setup_index]["with"] == {"python-version": "3.12"}
+    assert setup_index < next(
+        index for index, step in enumerate(steps) if "python -I" in step.get("run", "")
+    )
+
+
+def test_image_smoke_uses_writable_fixture_copy(workflow):
+    steps = workflow["jobs"]["image"]["steps"]
+    smoke = next(step["run"] for step in steps if "tests/smoke/smoke.py" in step.get("run", ""))
+    fragments = (
+        'fixtures="$RUNNER_TEMP/rastro-fixtures"', 'cp -R tests/smoke/fixtures "$fixtures"',
+        'chmod -R a+rwX "$fixtures"', 'docker run --rm -v "$fixtures:/work" -w /work',
+        'python -I tests/smoke/smoke.py --fixtures "$fixtures" --expect-version "$VERSION"',
+        '--rastro-cmd "$command" --code',
+    )
+    for fragment in fragments:
+        assert fragment in smoke
+    positions = [smoke.index(fragment) for fragment in fragments]
+    assert positions == sorted(positions)
+    assert "docker/image/third_party_notices.py" not in smoke
+
+
+def test_image_build_notices_login_push_and_digest(workflow):
     image = workflow["jobs"]["image"]
     assert image["needs"] == ["build", "publish-testpypi", "publish-pypi"]
     assert image["if"] == IMAGE_CONDITION
     assert image["env"] == {"IMAGE": "ghcr.io/alesobdpl/rastro", "VERSION": BUILD_VERSION}
     assert image["outputs"] == {"digest": "${{ steps.push.outputs.digest }}"}
-    build, smoke, login, push, latest = image["steps"][3:]
+    build, _, notices, login, push, latest = image["steps"][4:]
     assert "cp SHA256SUMS dist/" in build["run"]
     assert 'DOCKER_BUILDKIT=1 docker build --platform linux/amd64' in build["run"]
     assert '--build-arg VERSION="$VERSION" -t "$IMAGE:$VERSION" .' in build["run"]
     for fragment in (
-        "tests/smoke/smoke.py", "tests/smoke/fixtures", "--rastro-cmd", "--code",
-        '--expect-version "$VERSION"', "docker run --rm -i --entrypoint python",
+        "docker run --rm -i --entrypoint python",
         "--check /usr/share/doc/rastro/THIRD_PARTY_NOTICES.txt",
         "docker/image/third_party_notices.py", '--entrypoint id "$IMAGE:$VERSION" -u', "10001",
     ):
-        assert fragment in smoke["run"]
+        assert fragment in notices["run"]
     assert login["env"] == {"GHCR_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
     assert login["run"].strip() == (
         """printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin"""
@@ -236,9 +268,9 @@ def test_image_smoke_login_push_and_digest(workflow):
 
 
 def test_non_final_calls_post_release_smoke(workflow):
-    assert workflow["jobs"]["smoke-rc"] == {
+    smoke = workflow["jobs"]["smoke-rc"]
+    assert {key: value for key, value in smoke.items() if key != "if"} == {
         "needs": ["build", "image"],
-        "if": NON_FINAL,
         "permissions": {"contents": "read", "packages": "read"},
         "uses": SMOKE_WORKFLOW,
         "with": {
@@ -247,3 +279,97 @@ def test_non_final_calls_post_release_smoke(workflow):
             "image-digest": "${{ needs.image.outputs.digest }}",
         },
     }
+
+
+def direct_needs(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
+
+
+def ancestors(jobs, name):
+    upstream = set()
+    for need in direct_needs(jobs[name]):
+        upstream.add(need)
+        upstream.update(ancestors(jobs, need))
+    return upstream
+
+
+def condition_tokens(job):
+    expression = job.get("if", "").strip()
+    if expression.startswith("${{"):
+        assert expression.endswith("}}"), "Expresión de Actions sin cierre"
+        expression = expression[3:-2]
+    tokens = list(CONDITION_TOKEN.finditer(expression))
+    assert not any(token["unknown"] for token in tokens), f"Condición no admitida: {expression}"
+    return tokens
+
+
+def test_jobs_with_conditional_ancestors_check_direct_results(workflow):
+    jobs = workflow["jobs"]
+    for name, job in jobs.items():
+        if any("if" in jobs[parent] for parent in ancestors(jobs, name)):
+            tokens = condition_tokens(job)
+            assert any(token["status"] for token in tokens), f"{name} sin función de estado"
+            checked = {token["job"] for token in tokens if token["field"] == "result"}
+            assert set(direct_needs(job)) <= checked, f"{name} no consulta todos sus needs"
+
+
+def boolean_value(node):
+    match node:
+        case ast.Constant(value=bool() as value):
+            return value
+        case ast.BoolOp(op=operator, values=operands):
+            values = [boolean_value(operand) for operand in operands]
+            return all(values) if isinstance(operator, ast.And) else any(values)
+        case ast.Compare(left=ast.Constant(value=str() as left), ops=[operator],
+                         comparators=[ast.Constant(value=str() as right)]):
+            assert isinstance(operator, (ast.Eq, ast.NotEq))
+            return left == right if isinstance(operator, ast.Eq) else left != right
+    raise AssertionError(f"Operación no admitida: {ast.dump(node)}")
+
+
+def job_runs(jobs, name, scenario):
+    job = jobs[name]
+    tokens = condition_tokens(job)
+    translated = []
+    for token in tokens:
+        if token["status"]:
+            translated.append("True")
+        elif token["job"]:
+            need = token["job"]
+            assert need in direct_needs(job), f"Referencia fuera de needs: {need}"
+            value = scenario[need]
+            for field in token["field"].split("."):
+                value = value[field]
+            translated.append(f'{value!r} {token["operator"]} {token["value"]!r}')
+        else:
+            symbol = token.group()
+            translated.append({"&&": "and", "||": "or"}.get(symbol, symbol))
+    expression = " ".join(translated) or "True"
+    condition = boolean_value(ast.parse(expression, mode="eval").body)
+    if not any(token["status"] for token in tokens):
+        return condition and all(
+            scenario[parent]["result"] == "success" for parent in ancestors(jobs, name)
+        )
+    return condition
+
+
+@pytest.mark.parametrize(("name", "final", "overrides", "expected"), [
+    ("smoke-rc", "false", {}, True),
+    ("smoke-rc", "true", {"publish-pypi": "success"}, False),
+    ("smoke-rc", "false", {"image": "failure"}, False),
+    ("smoke-rc", "false", {"image": "skipped"}, False),
+    ("smoke-rc", "false", {"build": "failure"}, False),
+    ("image", "false", {}, True),
+    ("image", "true", {"publish-pypi": "success"}, True),
+    ("image", "true", {}, False),
+    ("image", "false", {"publish-pypi": "failure"}, False),
+])
+def test_release_job_conditions(workflow, name, final, overrides, expected):
+    results = {
+        "build": "success", "publish-testpypi": "success", "publish-pypi": "skipped",
+        "image": "success", **overrides,
+    }
+    scenario = {job: {"result": result} for job, result in results.items()}
+    scenario["build"]["outputs"] = {"final": final}
+    assert job_runs(workflow["jobs"], name, scenario) is expected
