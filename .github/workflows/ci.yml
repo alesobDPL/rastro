@@ -29,12 +29,41 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev,code]"
+      - run: pip install -e ".[dev,code,mysql]"
       - run: ruff check .
       - run: semgrep --version
-      - run: pytest
+      - run: docker compose --profile mysql up -d mysql
+      - name: Esperar a que MySQL acepte conexiones
+        run: |
+          if ! timeout 120s python - <<'PY'; then
+          import time
+
+          import pymysql
+
+          while True:
+              try:
+                  with pymysql.connect(
+                      host="127.0.0.1",
+                      port=33069,
+                      user="rastro",
+                      password="rastro_dev",
+                      database="rastro",
+                      connect_timeout=3,
+                      read_timeout=3,
+                      write_timeout=3,
+                  ):
+                      break
+              except pymysql.MySQLError:
+                  time.sleep(2)
+          PY
+            echo "MySQL no aceptó la conexión de pruebas." >&2
+            docker compose --profile mysql logs mysql
+            exit 1
+          fi
+      - run: pytest -rs
         env:
           RASTRO_TEST_DB_URL: postgresql://rastro:rastro_dev@localhost:54329/rastro
+          RASTRO_TEST_MYSQL_URL: mysql://rastro:rastro_dev@localhost:33069/rastro
 
   package:
     runs-on: ${{ matrix.os }}

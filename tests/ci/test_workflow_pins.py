@@ -72,6 +72,35 @@ def test_ci_contract():
     assert workflow.get("permissions") == {"contents": "read"}
     jobs = workflow["jobs"]
     assert {"tests", "package", "image", "locks"} <= jobs.keys()
+
+    steps = jobs["tests"]["steps"]
+    commands = [step.get("run") for step in steps]
+    install_command = 'pip install -e ".[dev,code,mysql]"'
+    assert install_command in commands
+    assert "docker compose --profile mysql up -d mysql" in commands
+    assert "pytest -rs" in commands
+    checkout = next(index for index, step in enumerate(steps)
+                    if step.get("uses", "").startswith("actions/checkout@"))
+    start_mysql = commands.index("docker compose --profile mysql up -d mysql")
+    run_tests = commands.index("pytest -rs")
+    assert checkout < start_mysql < run_tests
+
+    connection_steps = [step for step in steps[start_mysql + 1:run_tests]
+                        if "pymysql.connect(" in step.get("run", "")]
+    assert len(connection_steps) == 1, "Falta la comprobación de conexión a MySQL antes de pytest"
+    (connection_step,) = connection_steps
+    assert commands.index(install_command) < steps.index(connection_step)
+    assert not connection_step.get("continue-on-error")
+    connection_check = connection_step["run"]
+    for required in ('host="127.0.0.1"', "port=33069", 'user="rastro"',
+                     'password="rastro_dev"', 'database="rastro"', "time.sleep(",
+                     "if ! timeout 120s python", "docker compose --profile mysql logs mysql",
+                     "exit 1"):
+        assert required in connection_check
+    assert steps[run_tests]["env"]["RASTRO_TEST_MYSQL_URL"] == (
+        "mysql://rastro:rastro_dev@localhost:33069/rastro"
+    )
+
     image = "\n".join(step["run"] for step in jobs["image"]["steps"] if "run" in step)
     for required in ("--platform linux/amd64", "docker run --rm -i --entrypoint python",
                      "--no-cache", "El SHA-256 del wheel no coincide con SHA256SUMS."):
