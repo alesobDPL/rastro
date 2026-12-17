@@ -1,0 +1,215 @@
+name: Publicación
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      final: ${{ steps.metadata.outputs.final }}
+      sha256sums: ${{ steps.manifest.outputs.sha256sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Comprobar el tag y clasificar la versión
+        id: metadata
+        env:
+          HATCH_PATTERN: >-
+            (?i)^(__version__|VERSION) *= *([\'"])v?(?P<version>.+?)\2
+          FINAL_PATTERN: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        run: |
+          version="$(python -I -c '
+          import os
+          import re
+          from pathlib import Path
+
+          source = Path("src/rastro/__init__.py").read_text(encoding="utf-8")
+          match = re.search(os.environ["HATCH_PATTERN"], source, re.MULTILINE)
+          if match is None:
+              raise SystemExit("No se encontró la versión del paquete.")
+          print(match["version"])
+          ')"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "El tag no coincide con __version__." >&2
+            exit 1
+          fi
+          final=false
+          if [[ "$version" =~ $FINAL_PATTERN ]]; then
+            final=true
+          fi
+          {
+            echo "version=$version"
+            echo "final=$final"
+          } >> "$GITHUB_OUTPUT"
+      - name: Construir y comprobar las distribuciones
+        run: |
+          build_venv="$RUNNER_TEMP/rastro-build"
+          python -I -m venv "$build_venv"
+          build_python="$build_venv/bin/python"
+          "$build_python" -I -m pip install --require-hashes --no-deps -r requirements/build.lock
+          "$build_python" -I -m build --no-isolation --outdir dist
+          "$build_python" -I -m twine check --strict dist/*
+          "$build_python" -I tests/package/check_dist.py dist --rebuild-from-sdist
+      - name: Instalar y probar el wheel fuera del checkout
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          cp -R tests/smoke/fixtures "$RUNNER_TEMP/rastro-fixtures"
+          mkdir "$RUNNER_TEMP/rastro-smoke"
+          cd "$RUNNER_TEMP/rastro-smoke"
+          wheel_venv="$RUNNER_TEMP/rastro-wheel"
+          python -I -m venv "$wheel_venv"
+          wheel_python="$wheel_venv/bin/python"
+          "$wheel_python" -I -m pip install "${wheels[0]}[code]"
+          PATH="$wheel_venv/bin:$PATH" "$wheel_python" -I "$GITHUB_WORKSPACE/tests/smoke/smoke.py" \
+            --fixtures "$RUNNER_TEMP/rastro-fixtures" --expect-version "$VERSION" \
+            --python "$wheel_python" --forbid-root "$GITHUB_WORKSPACE" --code
+      - name: Registrar los SHA-256 de las distribuciones
+        id: manifest
+        run: |
+          sha256sum dist/*.whl dist/*.tar.gz > SHA256SUMS
+          delimiter="$(cat /proc/sys/kernel/random/uuid)"
+          {
+            echo "sha256sums<<$delimiter"
+            cat SHA256SUMS
+            # El runner elimina el salto que precede al delimitador. Conservar el del archivo.
+            echo
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: distributions
+          path: |
+            dist/
+            SHA256SUMS
+          if-no-files-found: error
+
+  publish-testpypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: distributions
+      - &verify-distributions
+        name: Verificar el manifiesto y el contenido exacto de dist/
+        env:
+          EXPECTED_SUMS: ${{ needs.build.outputs.sha256sums }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$EXPECTED_SUMS" | cmp - SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          # Cada ruta del manifiesto ya existe. Contar también las entradas ocultas.
+          shopt -s dotglob nullglob
+          entries=(dist/*)
+          [[ "${#entries[@]}" -eq "$(wc -l < SHA256SUMS)" ]]
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist/
+
+  publish-pypi:
+    needs: [build, publish-testpypi]
+    if: needs.build.outputs.final == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: distributions
+      - *verify-distributions
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/
+
+  image:
+    needs: [build, publish-testpypi, publish-pypi]
+    if: always() && needs.build.result == 'success' && needs.publish-testpypi.result == 'success' && (needs.publish-pypi.result == 'success' || (needs.build.outputs.final != 'true' && needs.publish-pypi.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/alesobdpl/rastro
+      VERSION: ${{ needs.build.outputs.version }}
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: distributions
+      - *verify-distributions
+      - name: Construir la imagen con el wheel verificado
+        run: |
+          cp SHA256SUMS dist/
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg VERSION="$VERSION" -t "$IMAGE:$VERSION" .
+      - name: Probar la CLI de la imagen
+        run: |
+          fixtures="$RUNNER_TEMP/rastro-fixtures"
+          cp -R tests/smoke/fixtures "$fixtures"
+          chmod -R a+rwX "$fixtures"
+          command="$(python -I -c 'import json, sys; print(json.dumps(sys.argv[1:]))' \
+            docker run --rm -v "$fixtures:/work" -w /work "$IMAGE:$VERSION")"
+          python -I tests/smoke/smoke.py --fixtures "$fixtures" --expect-version "$VERSION" \
+            --rastro-cmd "$command" --code
+      - name: Comprobar los avisos y el usuario de la imagen
+        run: |
+          docker run --rm -i --entrypoint python "$IMAGE:$VERSION" -I - \
+            --check /usr/share/doc/rastro/THIRD_PARTY_NOTICES.txt < docker/image/third_party_notices.py
+          [[ "$(docker run --rm --entrypoint id "$IMAGE:$VERSION" -u)" == "10001" ]]
+      - name: Iniciar sesión en GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publicar la imagen de la versión y registrar su digest
+        id: push
+        run: |
+          docker push "$IMAGE:$VERSION"
+          repo_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          digest="${repo_digest#*@}"
+          if [[ "$repo_digest" != *@* || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "El digest de la imagen publicada no es válido." >&2
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar latest para una versión final
+        if: needs.build.outputs.final == 'true'
+        run: |
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+
+  smoke-rc:
+    needs: [build, image]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.image.result == 'success' && needs.build.outputs.final != 'true' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/post-release-smoke.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+      source: testpypi
+      image-digest: ${{ needs.image.outputs.digest }}
