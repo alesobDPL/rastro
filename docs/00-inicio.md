@@ -6,10 +6,10 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas). F6 terminada, **fusionada en `main` y publicada en origin** (2026-12-15, merge `c90375a`, punta `0970b1d`); la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49640857092): 1778 OK, 29 omitidas; sin MySQL).
 - **Funcionalidad activa:** F7 Publicación; [spec](superpowers/specs/2026-12-16-publicacion-design.md) y [plan](superpowers/plans/2026-12-16-publicacion.md) (15 tareas en 8 lotes) **Aprobados** el 2026-12-16; rama `feat/publicacion`. Anterior, ya en `main`: F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Merge local y push de `main` **Aprobados** por el propietario el 2026-12-15 («Sí, merge local», «Sí, push»): sin conflictos; sobre `main` fusionado, 1878 OK y 49 omitidas (15 min 39 s), `ruff` limpio. La rama `feat/privacy-ci` y sus worktrees siguen sin borrar.
-- **Lote en curso:** lote 4 de F7. E89 (T8b), E90 (T9) y E92 (T11) integrados; E91 (T10) entregado y en auditoría. Lotes 0 a 3 cerrados e integrados en `feat/publicacion`.
+- **Lote en curso:** lote 4 de F7. E89 (T8b), E90 (T9) y E92 (T11) integrados; E91 (T10) auditado, con recomendación de devolver. Lotes 0 a 3 cerrados e integrados en `feat/publicacion`.
 - **Último avance:** 2026-12-17: E90, E92 y E89 auditados sin hallazgos, **aceptados** por el propietario e integrados en `feat/publicacion` local (2018 OK, 48 omitidas; sin push). El humo real contra TestPyPI, PyPI y GHCR sigue sin ejecutar.
 - **Bloqueos:** ninguno. En Windows, dos cuentas de Codex a la vez bloquean los usuarios del sandbox: no lanzar con otro Codex de distinta cuenta en el equipo.
-- **Siguiente paso:** cerrar la auditoría de E91 (dos hallazgos candidatos, en revisión por el subagente Opus) y pedir la decisión al propietario.
+- **Siguiente paso:** el propietario decide si devuelve E91 (un hallazgo bloqueante y dos menores) y se lanza la ronda 1, y si se anota la errata en T10 del plan.
 - **F7, licencias:** el [ajuste de licencias de Semgrep](superpowers/specs/2026-12-16-publicacion-licencias-terceros-design.md) (alternativa A, DL1–DL5) está **Aprobado** 2026-12-16; sus datos (S1, `2b37ffe`) están en `feat/publicacion`, y el generador los usa desde E89, ya integrado. Falta verificarlo sobre las ruedas reales de Linux antes de publicar la imagen.
 - **F7, sin verificar:** imagen `linux/amd64` sin construir y action real sin ejecutar; versión de libxcrypt (se tomó 4.5.2), aviso de copyright de keyutils y lo que añade la imagen base. Precisiones de E88: **Propuestas**.
 - **F7, publicación:** `feat/publicacion` se subió a GitHub hasta `f5d3eff` (la CI pasó); lo posterior está solo en local. Las cuentas de PyPI y TestPyPI, los tags, GHCR y la Release son del propietario. **Pendiente** de decidir: adjuntar las copias SRPM a la Release. `rastro-demo` apunta a `e5babc4`.
@@ -107,7 +107,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E88 `Dockerfile`, avisos de terceros y verificación del wheel (T8 de F7) | F7 · lote 3 | integrado en `feat/publicacion` (2026-12-16) | — |
 | E89 generador por componentes (T8b de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 0 rondas; conjunto 2018 OK) | — |
 | E90 imagen y locks en la CI (T9 de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 0 rondas; conjunto 1991 OK) | — |
-| E91 `release.yml` (T10 de F7) | F7 · lote 4 | entregado | auditar |
+| E91 `release.yml` (T10 de F7) | F7 · lote 4 | entregado | Propietario: decidir (se recomienda devolver) |
 | E92 humo posterior a la publicación (T11 de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 0 rondas; conjunto 1991 OK) | — |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
