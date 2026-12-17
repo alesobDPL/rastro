@@ -9,7 +9,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Lote en curso:** ninguno. Lotes 0 a 4 de F7 cerrados e integrados en `feat/publicacion`. El lote 5 (T12, `0.1.0rc1`) espera las tareas O1–O5 del propietario.
 - **Último avance:** 2026-12-17: E89 a E92 **aceptados** por el propietario e integrados en `feat/publicacion` local; E91 con una ronda. Suite completa 2045 OK, 48 omitidas; `ruff` limpio. El humo real contra TestPyPI, PyPI y GHCR sigue sin ejecutar.
 - **Bloqueos:** ninguno. En Windows, dos cuentas de Codex a la vez bloquean los usuarios del sandbox: no lanzar con otro Codex de distinta cuenta en el equipo.
-- **Siguiente paso:** O1 a O3 (propietario): cuentas de PyPI y TestPyPI, *pending publishers* y entornos de GitHub.
+- **Siguiente paso:** O1 a O3 (propietario): cuentas de PyPI y TestPyPI, *pending publishers* y entornos de GitHub. Aparte, lanzar E93 (la CI prueba MySQL) cuando el propietario lo autorice.
 - **F7, licencias:** el [ajuste de licencias de Semgrep](superpowers/specs/2026-12-16-publicacion-licencias-terceros-design.md) (alternativa A, DL1–DL5) está **Aprobado** 2026-12-16; sus datos (S1, `2b37ffe`) están en `feat/publicacion`, y el generador los usa desde E89, ya integrado. La CI del 2026-12-17 lo ejecutó, con `--check`, sobre las ruedas reales de Linux.
 - **F7, sin verificar:** action real sin ejecutar; versión de libxcrypt (se tomó 4.5.2), aviso de copyright de keyutils y lo que añade la imagen base. Precisiones de E88: **Propuestas**. La CI sigue sin instalar el extra `mysql`: omite los 5 módulos de pruebas unitarias de MySQL.
 - **F7, publicación:** `feat/publicacion` se subió entera a GitHub el 2026-12-17 con autorización del propietario; la CI de esa subida (`0cb8afe`) **pasó** ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49982787968): en Linux 1942 OK, 31 omitidas; paquete en Ubuntu y Windows; imagen `linux/amd64` construida por primera vez; *locks* sin cambios). No se publicó nada. Las cuentas de PyPI y TestPyPI, los tags, GHCR y la Release son del propietario. **Pendiente** de decidir: adjuntar las copias SRPM a la Release. `rastro-demo` apunta a `e5babc4`.
@@ -109,6 +109,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E90 imagen y locks en la CI (T9 de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 0 rondas; conjunto 1991 OK) | — |
 | E91 `release.yml` (T10 de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 1 ronda; conjunto 2045 OK) | — |
 | E92 humo posterior a la publicación (T11 de F7) | F7 · lote 4 | integrado en `feat/publicacion` (aceptado 2026-12-17, 0 rondas; conjunto 1991 OK) | — |
+| E93 la CI prueba MySQL (añadido fuera del plan) | F7 · lote 4 | listo | Propietario: autorizar el lanzamiento |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
