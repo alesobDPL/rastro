@@ -1,0 +1,204 @@
+name: Humo pospublicación
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      source:
+        type: string
+        required: true
+      image-digest:
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión publicada de rastro-cl
+        type: string
+        required: true
+      source:
+        description: Índice de la distribución publicada
+        type: choice
+        options: [testpypi, pypi]
+        required: true
+      image-digest:
+        description: Digest de la imagen de GHCR (opcional)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validar los inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE: ${{ inputs.source }}
+          DIGEST: ${{ inputs.image-digest }}
+          VERSION_PATTERN: '^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
+          SOURCE_PATTERN: '^(testpypi|pypi)$'
+          DIGEST_PATTERN: '^sha256:[0-9a-f]{64}$'
+        run: |
+          if [[ ! "$VERSION" =~ $VERSION_PATTERN ]]; then
+            echo 'Input no válido: version.' >&2
+            exit 1
+          fi
+          if [[ ! "$SOURCE" =~ $SOURCE_PATTERN ]]; then
+            echo 'Input no válido: source.' >&2
+            exit 1
+          fi
+          if [[ -n "$DIGEST" && ! "$DIGEST" =~ $DIGEST_PATTERN ]]; then
+            echo 'Input no válido: image-digest.' >&2
+            exit 1
+          fi
+
+  pip-testpypi:
+    needs: validate
+    if: inputs.source == 'testpypi'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          path: smoke-src
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/smoke/
+            /requirements/image.lock
+      - name: Mover las fuentes del humo al directorio temporal
+        run: mv smoke-src "$RUNNER_TEMP/smoke-src"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Instalar desde TestPyPI y probar el paquete
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP"
+          cp -R smoke-src/tests/smoke/fixtures fixtures
+          python -I -m venv "$RUNNER_TEMP/venv"
+          venv_bin="$RUNNER_TEMP/venv/bin"
+          venv_python="$venv_bin/python"
+          "$venv_python" -I -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/smoke-src/requirements/image.lock"
+          for attempt in {1..10}; do
+            if "$venv_python" -I -m pip install --no-cache-dir --no-deps --index-url https://test.pypi.org/simple/ "rastro-cl==$VERSION"; then
+              break
+            fi
+            if (( attempt == 10 )); then
+              exit 1
+            fi
+            sleep 30
+          done
+
+          PATH="$venv_bin:$PATH" "$venv_python" -I "$RUNNER_TEMP/smoke-src/tests/smoke/smoke.py" \
+            --fixtures "$RUNNER_TEMP/fixtures" --expect-version "$VERSION" \
+            --python "$venv_python" --forbid-root "$RUNNER_TEMP/smoke-src" --code
+
+  pip-pypi:
+    needs: validate
+    if: inputs.source == 'pypi'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          path: smoke-src
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/smoke/
+            /requirements/image.lock
+      - name: Mover las fuentes del humo al directorio temporal
+        run: mv smoke-src "$RUNNER_TEMP/smoke-src"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Instalar desde PyPI y probar el paquete
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP"
+          cp -R smoke-src/tests/smoke/fixtures fixtures
+          python -I -m venv "$RUNNER_TEMP/venv"
+          venv_bin="$RUNNER_TEMP/venv/bin"
+          venv_python="$venv_bin/python"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            venv_bin="$(cygpath -u "$RUNNER_TEMP/venv/Scripts")"
+            venv_python="$venv_bin/python.exe"
+          fi
+          for attempt in {1..10}; do
+            if "$venv_python" -I -m pip install --no-cache-dir "rastro-cl[code]==$VERSION"; then
+              break
+            fi
+            if (( attempt == 10 )); then
+              exit 1
+            fi
+            sleep 30
+          done
+
+          PATH="$venv_bin:$PATH" "$venv_python" -I "$RUNNER_TEMP/smoke-src/tests/smoke/smoke.py" \
+            --fixtures "$RUNNER_TEMP/fixtures" --expect-version "$VERSION" \
+            --python "$venv_python" --forbid-root "$RUNNER_TEMP/smoke-src" --code
+
+  image:
+    needs: validate
+    if: inputs.image-digest != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          path: smoke-src
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/smoke/
+            /requirements/image.lock
+      - name: Mover las fuentes del humo al directorio temporal
+        run: mv smoke-src "$RUNNER_TEMP/smoke-src"
+      - name: Iniciar sesión en GHCR para el ensayo
+        if: inputs.source == 'testpypi'
+        working-directory: ${{ runner.temp }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Descargar y probar la imagen por digest
+        env:
+          DIGEST: ${{ inputs.image-digest }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP"
+          docker pull "ghcr.io/alesobdpl/rastro@$DIGEST"
+          cp -R smoke-src/tests/smoke/fixtures fixtures
+          chmod -R a+rwX fixtures
+          rastro_cmd="$(python -I -c '
+          import json
+          import sys
+
+          print(json.dumps(["docker", "run", "--rm", "-v", sys.argv[1] + ":/work",
+                            "-w", "/work", sys.argv[2]]))
+          ' "$RUNNER_TEMP/fixtures" "ghcr.io/alesobdpl/rastro@$DIGEST")"
+          python -I "$RUNNER_TEMP/smoke-src/tests/smoke/smoke.py" \
+            --fixtures "$RUNNER_TEMP/fixtures" --expect-version "$VERSION" \
+            --rastro-cmd "$rastro_cmd" --forbid-root "$RUNNER_TEMP/smoke-src" --code
