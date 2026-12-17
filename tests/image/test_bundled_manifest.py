@@ -2,13 +2,16 @@ import csv
 import io
 import re
 from pathlib import Path, PureWindowsPath
+from runpy import run_path
 
-LICENSES = Path(__file__).resolve().parents[2] / "docker/image/licenses"
+IMAGE = Path(__file__).resolve().parents[2] / "docker/image"
+LICENSES = IMAGE / "licenses"
 DIST = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 URL = r"https://[^/\s]+(?:/\S*)?"
 
 
 def test_bundled_manifest():
+    valid_expression = run_path(str(IMAGE / "third_party_notices.py"))["valid_expression"]
     raw = (LICENSES / "bundled.csv").read_bytes()
     assert not raw.startswith(b"\xef\xbb\xbf") and b"\r" not in raw
     content = raw.decode("utf-8")
@@ -28,7 +31,7 @@ def test_bundled_manifest():
         assert re.fullmatch(r"[a-f0-9]{64}", digest)
         assert re.fullmatch(r"[a-z0-9][a-z0-9._+-]*", project)
         assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+~-]*", version)
-        assert license_id.strip()
+        assert valid_expression(license_id), path
         assert all(re.fullmatch(URL, url) for url in source.split(" "))
         assert owner == ("semgrep" if path.startswith("semgrep/bin/") else "psycopg-binary")
         projects.add(f"{project}-{version}.txt")
