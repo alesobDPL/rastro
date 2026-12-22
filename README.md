@@ -2,7 +2,18 @@
 
 Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
 
-> **F1 (escaneo), F2 (capa de IA opcional) y F3 (reportes y recomendaciones de acciones) ya están en `main`.** El soporte de MySQL (F4) ya está en `main`. El escaneo de código (F5) ya está en `main`. Privacy CI (F6) ya está en `main`. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
+## Métricas medidas
+
+| Medición | Fecha | Versión | Partición | Precisión | Exhaustividad | Exhaustividad en sensibles |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Reglas (`rastro scan`)](#resultados-2026-11-27) | 2026-11-27 | 0.1.0 | `holdout` | 0,923 | 0,585 | 0,321 |
+| [Reglas + capa de IA (`low`)](#resultados-con-la-capa-de-ia-2026-11-30) | 2026-11-30 | 0.1.0 | `sealed` | 0,689 | 0,843 | 0,509 |
+| [Escaneo de código (`scan-code`)](#resultados-del-escaneo-de-código-2026-12-10) | 2026-12-10 | 0.1.0 | `holdout` | 0,938 | 1,000 | 0,800 |
+| [`check-migrations`](#medición-frente-a-rastro-scan) | 2026-12-14 | 0.1.0 | `holdout` | 0,9167 | 0,5366 | 0,3214 |
+
+Para una base desconocida, las cifras que mejor estiman el desempeño son las de `holdout` para las reglas, el escaneo de código y las migraciones, y las de `sealed` (sellado) para la capa de IA, porque esas particiones no se usaron para ajustar las reglas ni el prompt (ver [Medir la calidad](#medir-la-calidad)).
+
+> **F1–F6 están en `main`.** La publicación del paquete (`pip install rastro-cl`) y de la imagen Docker está en curso. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -34,6 +45,21 @@ Rastro lee la URL de la base de la variable de entorno `RASTRO_DB_URL`. Si guard
 ```powershell
 $env:RASTRO_DB_URL = "postgresql://usuario:clave@host:5432/base"
 ```
+
+## Docker
+
+La imagen `ghcr.io/alesobdpl/rastro` incluye los extras `code`, `mysql` y `llm`.
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.0 --help
+docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.0 scan-code .
+```
+
+La imagen usa `WORKDIR /work` y `ENTRYPOINT ["rastro"]`. Corre con un usuario sin privilegios (uid 10001).
+
+Usa la etiqueta de la versión exacta (`0.1.0`). La etiqueta `latest` solo existe para versiones finales. Si importa la reproducibilidad, fija la imagen por digest (`ghcr.io/alesobdpl/rastro@sha256:…`).
+
+La imagen es pesada (cientos de MB) porque incluye Semgrep. Los avisos de licencia están dentro de la imagen, en `/usr/share/doc/rastro/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.txt`).
 
 ## Uso
 
@@ -330,6 +356,10 @@ En la línea del hallazgo, agrega `# nosemgrep: rastro.python.logging` en Python
 
 Antes de integrar una migración `.sql`, puedes comprobar si agrega o renombra columnas que requieren una decisión en `rastro.yml`. Rastro aplica sus reglas solo a los nombres y tipos del esquema. No ejecuta el SQL, no se conecta a ninguna base de datos y no toma muestras de valores. Los literales de la migración quedan fuera de los informes y las anotaciones.
 
+![Privacy CI comenta y marca columnas pendientes en una migración SQL](https://raw.githubusercontent.com/alesobDPL/rastro/main/.github/assets/check-migrations.gif)
+
+El [pull request de ejemplo](https://github.com/alesobDPL/rastro-demo/pull/1) muestra la action comentando y marcando una migración real.
+
 ### Revisar una migración en local
 
 ```powershell
@@ -387,6 +417,8 @@ Las categorías admitidas son `identifier`, `contact`, `location`, `financial`, 
 ### Usar la action en un pull request
 
 En este ejemplo, sustituye `<sha>` por el SHA completo (40 caracteres) de un commit de `main` de `alesobDPL/rastro` y, para `actions/checkout`, por el SHA completo de la versión de `actions/checkout` que uses. Fija ambas actions por SHA para evitar que el workflow cambie de versión sin aviso al moverse una rama o una etiqueta. La action requiere un runner Linux porque ejecuta `bin/python` del entorno virtual que crea.
+
+Al instalar Rastro, la action verifica los hashes de sus dependencias (`--require-hashes`) desde [requirements/action.lock](https://github.com/alesobDPL/rastro/blob/main/requirements/action.lock), con todas las dependencias transitivas fijadas.
 
 El checkout necesita el historial para comparar las ramas. Usa `persist-credentials: false` porque la action comenta por HTTP con `github-token` y no usa las credenciales de Git del checkout. El permiso de escritura sobre pull requests permite actualizar el comentario.
 
