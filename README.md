@@ -13,7 +13,7 @@ Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos p
 
 Para una base desconocida, las cifras que mejor estiman el desempeño son las de `holdout` para las reglas, el escaneo de código y las migraciones, y las de `sealed` (sellado) para la capa de IA, porque esas particiones no se usaron para ajustar las reglas ni el prompt (ver [Medir la calidad](#medir-la-calidad)).
 
-> **F1–F6 están en `main`.** La publicación del paquete (`pip install rastro-cl`) y de la imagen Docker está en curso. Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
+> Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -59,7 +59,7 @@ La imagen usa `WORKDIR /work` y `ENTRYPOINT ["rastro"]`. Corre con un usuario si
 
 Usa la etiqueta de la versión exacta (`0.1.0`). La etiqueta `latest` solo existe para versiones finales. Si importa la reproducibilidad, fija la imagen por digest (`ghcr.io/alesobdpl/rastro@sha256:…`).
 
-La imagen es pesada (cientos de MB) porque incluye Semgrep. Los avisos de licencia están dentro de la imagen, en `/usr/share/doc/rastro/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.txt`).
+La imagen es pesada (cientos de MB) porque incluye Semgrep. Los avisos de licencia están dentro de la imagen, en `/usr/share/doc/rastro/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.txt`). El archivo `THIRD_PARTY_NOTICES.txt` lista los componentes de terceros conocidos, pero algunos binarios, como `semgrep-core`, incluyen componentes enlazados estáticamente que no se pueden enumerar por completo, por lo que la lista es de mejor esfuerzo y no pretende ser exhaustiva.
 
 ## Uso
 
@@ -96,7 +96,7 @@ TLS es opcional para Rastro. Configúralo en la URL con `ssl_ca`, `ssl_cert` y `
 ### Límites
 
 - MySQL 8.0 o superior. El entorno de desarrollo usa 8.4 LTS. MariaDB, Percona, Aurora y otros derivados quedan fuera de alcance y sin probar.
-- MySQL solo muestra en `information_schema` las tablas y columnas sobre las que la cuenta tiene privilegios. Con una cuenta de solo lectura, las columnas sin `SELECT` y las tablas sin privilegios quedan fuera del inventario. Rastro no avisa de estas omisiones ni cuenta esas tablas como fallidas. La cuenta necesita `SELECT` en todas las tablas y columnas que quieras inventariar. Si restringes esos permisos, el inventario será parcial.
+- MySQL solo muestra en `information_schema` las tablas y columnas sobre las que la cuenta tiene privilegios. Con una cuenta de solo lectura, las columnas sin `SELECT` y las tablas sin privilegios quedan fuera del inventario. Rastro escribe un aviso por stderr si no logra confirmar el permiso `SELECT` sobre todo el esquema, si detecta columnas ocultas o si encuentra una tabla que no puede leer. Las tablas y columnas ocultas no se cuentan como fallidas y el inventario puede quedar incompleto. La cuenta necesita `SELECT` en todas las tablas y columnas que quieras inventariar. Si restringes esos permisos, el inventario será parcial.
 - `TABLE_ROWS` da una estimación de filas. La equivalencia prescinde de ese valor.
 - `lower_case_table_names` depende del sistema del servidor y afecta el uso de mayúsculas y minúsculas en los nombres de bases y tablas. El dataset usa nombres en minúsculas.
 - El muestreo toma las primeras filas sin `ORDER BY`. Con muestras parciales pueden cambiar las muestras enmascaradas y, en columnas límite, el veredicto.
@@ -356,7 +356,7 @@ En la línea del hallazgo, agrega `# nosemgrep: rastro.python.logging` en Python
 
 Antes de integrar una migración `.sql`, puedes comprobar si agrega o renombra columnas que requieren una decisión en `rastro.yml`. Rastro aplica sus reglas solo a los nombres y tipos del esquema. No ejecuta el SQL, no se conecta a ninguna base de datos y no toma muestras de valores. Los literales de la migración quedan fuera de los informes y las anotaciones.
 
-![Privacy CI comenta y marca columnas pendientes en una migración SQL](https://raw.githubusercontent.com/alesobDPL/rastro/main/.github/assets/check-migrations.gif)
+![`rastro check-migrations` revisa una migración SQL en la terminal y marca las columnas con datos personales pendientes](https://raw.githubusercontent.com/alesobDPL/rastro/main/.github/assets/check-migrations.gif)
 
 El [pull request de ejemplo](https://github.com/alesobDPL/rastro-demo/pull/1) muestra la action comentando y marcando una migración real.
 
@@ -523,6 +523,10 @@ Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los
 - [Estado y mapa del proyecto](https://github.com/alesobDPL/rastro/blob/main/docs/00-inicio.md)
 - [Arquitectura](https://github.com/alesobDPL/rastro/blob/main/docs/arquitectura/README.md) · [decisiones (ADR)](https://github.com/alesobDPL/rastro/blob/main/docs/decisiones/README.md)
 - [Diseño de F1](https://github.com/alesobDPL/rastro/blob/main/docs/superpowers/specs/2026-11-26-escaneo-postgres-medible-design.md) · [diseño de F2 (capa de IA)](https://github.com/alesobDPL/rastro/blob/main/docs/superpowers/specs/2026-11-27-capa-ia-design.md)
+
+## Licencia
+
+Rastro se distribuye bajo la licencia Apache-2.0 ([LICENSE](https://github.com/alesobDPL/rastro/blob/main/LICENSE)). Los CSV del INE incluidos en el paquete (datos de nombres) están bajo CC BY 4.0 ([NOTICE](https://github.com/alesobDPL/rastro/blob/main/NOTICE)).
 
 ## Desarrollo
 
