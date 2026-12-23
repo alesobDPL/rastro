@@ -16,7 +16,7 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 - **Retoque del README:** hecho. **E79** (Codex, 0 rondas, auditado sin hallazgos) quitó la frase «la action todavía no está publicada» y puso `alesobDPL/rastro@<sha>` en el ejemplo; **aceptado por el propietario e integrado en `main` local** el 2026-12-15 (merge `98ce5e0`; `ruff` limpio); **`main` publicado en origin** (2026-12-15, `bc3e957`) con el sí del propietario. La CI sobre ese push no se ha mirado.
 - **Pendiente del propietario:** R4 y R7 (la licencia quedó decidida y fijar por SHA las acciones de la CI pasa a F7); hallazgos menores sin encargo (F5: H2, H5, H7c; [revisión final de F4](privado/fases-y-pruebas/revision-final-mysql.md)).
 - **Historial de F1 a F5:** en las [specs](superpowers/specs/README.md), los encargos, la bitácora y la versión anterior de este archivo (commit `bcd4541`).
-- **Última bitácora:** [2026-12-22-2300-publicacion-0-1-0](privado/bitacora/2026-12-22-2330-release-v0-1-0.md).
+- **Última bitácora:** [2026-12-22-2330-release-v0-1-0](privado/bitacora/2026-12-22-2330-release-v0-1-0.md).
 
 | Encargo | Lote | Estado | Siguiente paso |
 | --- | --- | --- | --- |
