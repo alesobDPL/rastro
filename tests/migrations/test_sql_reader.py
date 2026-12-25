@@ -108,7 +108,7 @@ UNPARSED = UnrecognizedKind.UNPARSED
         ),
         pytest.param(
             PG, 'DO $$ BEGIN CREATE TABLE z (secreto text); END $$;',
-            ReadResult(1, (), ()), id='empty-dollar-tag',
+            ReadResult(1, (), (UnrecognizedStatement(1, UNPARSED),)), id='empty-dollar-tag',
         ),
         pytest.param(
             MY, r"INSERT INTO t VALUES ('it\'s; CREATE TABLE z (secreto text)');",
@@ -188,7 +188,6 @@ def test_psql_metacommands_separate_statements():
 @pytest.mark.parametrize('sql', [
     "SELECT 'begin\n\\set x 1\nend'",
     'SELECT "begin\n\\set x 1\nend"',
-    'DO $tag$begin\n\\set x 1\nend$tag$',
     'SELECT /* begin\n\\set x 1\nend */ 1',
     'SELECT 1 \\g',
     'SELECT 1\n/* comment */ \\g',
@@ -197,6 +196,13 @@ def test_psql_backslash_outside_command_position(sql):
     # Sin punto y coma, el CREATE sigue formando parte del SELECT o DO anterior.
     sql += '\nCREATE TABLE t (x int);'
     assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(1, (), ())
+
+
+def test_psql_backslash_inside_do_body():
+    sql = 'DO $tag$begin\n\\set x 1\nend$tag$\nCREATE TABLE t (x int);'
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(
+        1, (), (UnrecognizedStatement(1, UNPARSED),)
+    )
 
 
 def test_mysql_backslash_keeps_statement_open():
@@ -357,3 +363,143 @@ def test_deep_type_and_default_are_iterative(dialect):
         ExtractedColumn(1, 'public', 't', 'x', 'varchar(…)', True, CREATE),
         ExtractedColumn(1, 'public', 't', 'y', 'int', False, CREATE),
     ), ())
+
+
+@pytest.mark.parametrize(('dialect', 'sql'), [
+    (PG, 'DO $$ BEGIN ALTER TABLE p ADD COLUMN centinela text; END $$;'),
+    (PG, "do language plpgsql 'centinela';"),
+    (MY, '/*!40101 ALTER TABLE p ADD COLUMN centinela text */;'),
+    (MY, '/*! ALTER TABLE p ADD COLUMN centinela text */'),
+    (MY, '/*M!100100 ALTER TABLE p ADD COLUMN centinela text */;'),
+    (MY, '/*!40101 SETTINGS centinela */;'),
+    (PG, 'ALTER TABLE IF EXISTS centinela * ADD COLUMN centinela text;'),
+    (MY, 'ALTER TABLE IF EXISTS centinela * ADD COLUMN centinela text;'),
+    (MY, "PREPARE centinela FROM 'ALTER TABLE t ADD centinela text';"),
+    (MY, 'prepare `centinela` from @centinela;'),
+    (PG, 'SELECT centinela INTO centinela FROM p;'),
+    (PG, 'select into temp centinela from p;'),
+    (PG, 'WITH a AS (SELECT 1) SELECT centinela INTO t2 FROM a;'),
+    (PG, 'CREATE TYPE centinela AS (centinela text);'),
+    (PG, 'CREATE TYPE s.centinela AS (centinela text);'),
+    (PG, 'create type "S"."centinela" as (centinela text);'),
+    (PG, 'SELECT centinela) INTO t2 FROM p;'),
+    (PG, 'CREATE TYPE p AS (centinela text;'),
+    (PG, 'DO (centinela;'),
+    (MY, 'PREPARE s FROM (centinela;'),
+])
+def test_unread_sql_is_unparsed(dialect, sql):
+    result = read_sql('-- comentario\n\n' + sql, dialect=dialect, default_schema='public')
+    assert result == ReadResult(1, (), (UnrecognizedStatement(3, UNPARSED),))
+    assert 'centinela' not in repr(result).lower()
+
+
+@pytest.mark.parametrize(('dialect', 'sql'), [
+    (PG, "CREATE TYPE p AS ENUM ('a', 'b');"),
+    (PG, 'CREATE TYPE p AS RANGE (subtype = float8);'),
+    (PG, 'CREATE DOMAIN d AS text CHECK (VALUE <> \'\');'),
+    (PG, 'INSERT INTO t SELECT a FROM p;'),
+    (MY, 'INSERT INTO t SELECT a FROM p;'),
+    (PG, 'WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a;'),
+    (PG, 'WITH a AS (SELECT 1) MERGE INTO t USING a ON true WHEN MATCHED THEN DELETE;'),
+    (PG, 'SELECT (SELECT 1 INTO x) FROM p;'),
+    (PG, 'SELECT (a INTO t2 FROM p;'),
+    (PG, 'PREPARE p AS SELECT 1;'),
+    (PG, 'PREPARE p (int) AS SELECT a FROM t;'),
+    (PG, 'EXECUTE p;'),
+    (MY, 'EXECUTE s;'),
+    (MY, 'DO SLEEP(1);'),
+    (MY, 'SELECT a INTO @x;'),
+    (MY, "SELECT a FROM p INTO OUTFILE '/tmp/x';"),
+])
+def test_sql_that_stays_silent(dialect, sql):
+    assert read_sql(sql, dialect=dialect, default_schema='public') == ReadResult(1, (), ())
+
+
+def test_non_word_alter_action_keeps_other_columns():
+    sql = '\nALTER TABLE t ADD x text,\n * ADD y text;'
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(1, (
+        ExtractedColumn(2, 'public', 't', 'x', 'text', True, ADD),
+    ), (UnrecognizedStatement(2, UNPARSED),))
+
+
+def test_executable_comments_keep_columns():
+    sql = (
+        'CREATE TABLE /*!32312 IF NOT EXISTS*/ t\n'
+        '(a int /*!80023 INVISIBLE */) /*!40100 DEFAULT CHARSET=centinela */;'
+    )
+    result = read_sql(sql, dialect=MY, default_schema='public')
+    assert result == ReadResult(1, (
+        ExtractedColumn(2, 'public', 't', 'a', 'int', False, CREATE),
+    ), (UnrecognizedStatement(1, UNPARSED),))
+    assert 'centinela' not in repr(result).lower()
+
+
+def test_executable_comment_keeps_the_other_unrecognized_kind():
+    sql = 'CREATE TABLE t /*!50100 TABLESPACE x */ AS SELECT 1;'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(
+        1, (), (UnrecognizedStatement(1, UnrecognizedKind.CREATE_AS),)
+    )
+
+
+def test_executable_comment_before_a_statement_gives_its_line():
+    sql = '\n/*!50100 centinela */\nCREATE TABLE t (x int);'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(1, (
+        ExtractedColumn(3, 'public', 't', 'x', 'int', False, CREATE),
+    ), (UnrecognizedStatement(2, UNPARSED),))
+
+
+@pytest.mark.parametrize('sql', [
+    '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;',
+    "/*!40103 set TIME_ZONE='+00:00' */;",
+    '/*M!100616\n SET @x=1 */;',
+    '/*! SET NAMES utf8mb4 */',
+    '/*+ ALTER TABLE p ADD x text */;',
+    '/* ! ALTER TABLE p ADD x text */;',
+])
+def test_silent_mysql_comments(sql):
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(0, (), ())
+
+
+@pytest.mark.parametrize('sql', [
+    '/*!40101 ALTER TABLE p ADD x text */;',
+    '/*M! ALTER TABLE p ADD x text */;',
+])
+def test_executable_comments_are_plain_comments_in_postgres(sql):
+    assert read_sql(sql, dialect=PG, default_schema='public') == ReadResult(0, (), ())
+
+
+def test_several_executable_comments_in_one_statement():
+    sql = '/*!1 a */ /*!2 b */\n/*M! c */; /*!3 d */;'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(2, (), (
+        UnrecognizedStatement(1, UNPARSED), UnrecognizedStatement(2, UNPARSED),
+    ))
+
+
+def test_unterminated_executable_comment():
+    sql = 'SELECT 1;\n/*!40101 ALTER TABLE p ADD x text;\nCREATE TABLE t (x int);'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(
+        2, (), (UnrecognizedStatement(2, UNPARSED),)
+    )
+
+
+@pytest.mark.parametrize('sql', [
+    "INSERT INTO t VALUES ('/*! ALTER TABLE p ADD x text */');",
+    'INSERT INTO t VALUES ("/*! ALTER TABLE p ADD x text */");',
+])
+def test_executable_comment_inside_a_string(sql):
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(1, (), ())
+
+
+def test_executable_comment_inside_delimiter_region():
+    sql = 'DELIMITER //\n/*! ALTER TABLE p ADD x text */;\n//\nDELIMITER ;\n'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(
+        1, (), (UnrecognizedStatement(1, UnrecognizedKind.DELIMITER),)
+    )
+
+
+def test_delimiter_directive_after_executable_comment():
+    sql = '/*! x */\nDELIMITER //\nCREATE TABLE z (x text);'
+    assert read_sql(sql, dialect=MY, default_schema='public') == ReadResult(2, (), (
+        UnrecognizedStatement(1, UNPARSED),
+        UnrecognizedStatement(2, UnrecognizedKind.DELIMITER),
+    ))
