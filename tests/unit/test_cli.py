@@ -279,17 +279,39 @@ def test_dry_run_bad_path(directory, monkeypatch, tmp_path):
     db.assert_not_called()
 
 
-def test_budget_preflight_closes_connector(memory_db, monkeypatch, tmp_path):
+def test_budget_too_small_writes_partial_report(memory_db, monkeypatch, tmp_path):
     client = FakeClient()
     monkeypatch.setattr(cli, "_make_llm_client", Mock(return_value=client), raising=False)
     path = tmp_path / "informe.json"
     result = invoke_scan("--llm", "--llm-max-usd", "0.0001", "-o", path)
-    assert result.exit_code == 2 and not path.exists() and result.stdout == ""
-    assert re.search(r"La cota estimada de la capa IA \(USD \d+\.\d{4}\) supera el tope "
-                     r"\(USD 0\.00\)\. Baja --llm-max-columns o sube --llm-max-usd\.\n$",
-                     result.stderr)
+    assert result.exit_code == 0 and result.stdout == ""
+    scan = Scan.from_json(path.read_text(encoding="utf-8"))
+    assert scan.summary.llm.stopped_by_budget and scan.summary.llm.skipped_budget == 2
+    assert all(t.columns[0].llm_review.outcome == "skipped_budget" for t in scan.tables)
+    assert "Supera el tope: parte de las candidatas puede quedar sin revisar." in result.stderr
+    assert ("Capa IA: se alcanzó el tope; 2 candidatas quedaron sin revisar. "
+            "Baja --llm-max-columns o sube --llm-max-usd.") in result.stderr
     assert client.requests == []
     memory_db.close.assert_called_once_with()
+
+
+def test_failing_provider_keeps_cli_report(memory_db, monkeypatch):
+    names = [f"t{i}" for i in range(5)]
+    memory_db.list_tables.return_value = [
+        TableInfo("taller", name, 1, [ColumnInfo("pieza", "text", True, True, True)])
+        for name in names
+    ]
+    client = FakeClient(fail={name: LLMCallError("provider") for name in names})
+    monkeypatch.setattr(cli, "_make_llm_client", Mock(return_value=client), raising=False)
+    result = invoke_scan("--llm")
+    assert result.exit_code == 0
+    scan = Scan.from_json(result.stdout)
+    assert len(client.requests) == scan.summary.llm.calls == 3
+    assert scan.summary.llm.failed_calls == 3
+    assert [t.columns[0].llm_review.outcome for t in scan.tables] == ["error"] * 5
+    assert result.stderr.endswith(
+        "Capa IA: 3 de 3 llamadas fallaron; 5 candidatas quedaron sin revisar por errores.\n"
+    )
 
 
 def test_budget_interrupts_after_actual_usage(memory_db, monkeypatch):
@@ -310,7 +332,8 @@ def test_budget_interrupts_after_actual_usage(memory_db, monkeypatch):
     assert len(client.fake.requests) == 1
     assert scan.summary.llm.stopped_by_budget and scan.summary.llm.skipped_budget == 1
     assert scan.tables[1].columns[0].llm_review.outcome == "skipped_budget"
-    assert "Capa IA: se alcanzó el tope; 1 candidatas quedaron sin revisar." in result.stderr
+    assert ("Capa IA: se alcanzó el tope; 1 candidatas quedaron sin revisar. "
+            "Baja --llm-max-columns o sube --llm-max-usd.") in result.stderr
 
 
 @pytest.mark.parametrize("kind", ["auth", "quota"])

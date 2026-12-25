@@ -20,7 +20,7 @@ from rastro.connectors.types import (
 )
 from rastro.llm.budget import UnknownModel, load_prices
 from rastro.llm.client import LLMCallError
-from rastro.llm.layer import BudgetExceeded, LLMOptions
+from rastro.llm.layer import LLMOptions
 from rastro.llm.openai_client import MissingExtra, MissingKey, make_openai_client
 from rastro.llm.prompt import SYSTEM_PROMPT
 from rastro.migrations.command import check_migrations
@@ -204,7 +204,7 @@ def scan(
             sys.stdout.buffer.write((text + "\n").encode("utf-8"))
             sys.stdout.buffer.flush()
             return
-    except (BudgetExceeded, UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
+    except (UnknownModel, MissingKey, MissingExtra, LLMCallError) as exc:
         _exit_with_error(str(exc), 2)
     except MissingDriver:
         _exit_with_error(

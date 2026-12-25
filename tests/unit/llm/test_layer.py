@@ -1,3 +1,4 @@
+import json
 import math
 import random
 
@@ -5,9 +6,10 @@ import pytest
 
 from rastro.detection.name_rules import category_sensitivity
 from rastro.llm.budget import Budget, UnknownModel, load_prices
-from rastro.llm.client import LLMCallError, Usage
+from rastro.llm.client import LLMCallError, TableResponse, Usage
 from rastro.llm.fake_client import FakeClient, FakeRule
-from rastro.llm.prompt import PROMPT_VERSION
+from rastro.llm.openai_client import _strict_schema
+from rastro.llm.prompt import PROMPT_VERSION, SYSTEM_PROMPT
 from rastro.models import (
     Category,
     Column,
@@ -40,6 +42,45 @@ def review(tables, client, *, samples=None, primary_keys=None, progress=None, **
 
     return run_llm_layer(tables, samples or {}, primary_keys or {}, LLMOptions(**options),
                          client, progress)
+
+
+def estimated_input(request):
+    schema = json.dumps(_strict_schema(TableResponse.model_json_schema()))
+    return math.ceil((len(request.to_payload()) + len(SYSTEM_PROMPT) + len(schema)) / 3)
+
+
+class MaxSpendClient(FakeClient):
+    """Consume toda la cota de cada petición y falla según el guion."""
+
+    def __init__(self, *script):
+        super().__init__()
+        self.script = list(script)
+        self.usages = []
+
+    def classify(self, request):
+        result = super().classify(request)
+        result.usage = Usage(input_tokens=estimated_input(request), cached_input_tokens=0,
+                             output_tokens=4000, reasoning_tokens=0)
+        self.usages.append(result.usage)
+        kind = self.script.pop(0) if self.script else None
+        if kind is not None:
+            raise LLMCallError(kind, usage=result.usage)
+        return result
+
+
+def one_per_table(count):
+    return [table(f"t{i}", column("una")) for i in range(count)]
+
+
+def outcomes(tables):
+    return [c.llm_review.outcome for t in tables for c in t.columns]
+
+
+def cost_of(usages):
+    budget = Budget(1.0, load_prices().for_model("gpt-6-luna"))
+    for usage in usages:
+        budget.charge(usage)
+    return budget.spent
 
 
 @pytest.mark.parametrize("category", [Category.SENSITIVE, Category.MINORS, Category.CONTACT])
@@ -128,14 +169,157 @@ def test_fatal_provider_error_stops_remaining_requests(kind):
     assert f"Capa IA detenida: {error}" in progress
 
 
-def test_budget_exceeded_before_first_call():
-    from rastro.llm.layer import BudgetExceeded
+CAP_MESSAGE = ("Capa IA: se alcanzó el tope; {} candidatas quedaron sin revisar. "
+               "Baja --llm-max-columns o sube --llm-max-usd.")
+ERRORS_MESSAGE = ("Capa IA: {} de {} llamadas fallaron; {} candidatas quedaron sin revisar "
+                  "por errores.")
+OVER_BUDGET_SUFFIX = " Supera el tope: parte de las candidatas puede quedar sin revisar."
+
+
+def test_first_call_over_budget_skips_every_candidate():
+    client = FakeClient()
+    progress = []
+    tables, _, summary = review(one_per_table(2), client, max_usd=0.0001, progress=progress.append)
+    assert client.requests == []
+    assert outcomes(tables) == ["skipped_budget", "skipped_budget"]
+    assert summary.calls == summary.sent_columns == summary.failed_calls == 0
+    assert summary.skipped_budget == 2 and summary.stopped_by_budget
+    assert progress[0].endswith("(tope USD 0.00)." + OVER_BUDGET_SUFFIX)
+    assert progress[1:] == [
+        CAP_MESSAGE.format(2), "Capa IA: 0 columnas subieron a personal; costo USD 0.0000.",
+    ]
+
+
+def test_initial_message_counts_prompt_and_schema():
+    client = FakeClient()
+    progress = []
+    review(one_per_table(2), client, progress=progress.append)
+    tokens = sum(map(estimated_input, client.requests))
+    total = (tokens * 0.1 + 8000 * 0.5) / 1e6
+    assert progress[0] == (
+        f"Capa IA: 2 candidatas, 2 llamadas, {tokens} tokens de entrada estimados y hasta 8000 "
+        f"de salida, cota USD {total:.4f} (tope USD 0.15)."
+    )
+    assert not any("llamadas fallaron" in message for message in progress)
+
+
+@pytest.mark.parametrize("count", [75, 500])
+def test_many_tables_stay_within_default_budget(count):
+    client = MaxSpendClient()
+    tables, settings, summary = review(one_per_table(count), client, max_columns=count)
+    results = outcomes(tables)
+    assert len(results) == count
+    assert set(results) == {"unchanged", "skipped_budget"}
+    assert results.count("skipped_budget") == summary.skipped_budget > 0
+    assert summary.calls == len(client.requests) == count - summary.skipped_budget
+    assert summary.cost_usd <= settings.max_usd == 0.15
+    assert summary.stopped_by_budget and summary.failed_calls == 0
+
+
+def test_every_table_is_reviewed_when_actual_usage_is_small():
+    client = FakeClient()
+    progress = []
+    tables, _, summary = review(one_per_table(75), client, progress=progress.append)
+    assert progress[0].endswith(OVER_BUDGET_SUFFIX)
+    assert outcomes(tables) == ["unchanged"] * 75
+    assert summary.calls == len(client.requests) == 75
+    assert summary.skipped_budget == 0 and not summary.stopped_by_budget
+
+
+@pytest.mark.parametrize(("kinds", "requests"), [
+    (["provider", "provider", "provider"], 3),
+    (["incomplete", "provider", "invalid_response"], 4),
+])
+def test_three_consecutive_failures_stop_the_layer(kinds, requests):
+    fail = {f"t{i}": LLMCallError(kind) for i, kind in enumerate(kinds)}
+    client = FakeClient(fail=fail)
+    progress = []
+    tables, _, summary = review(one_per_table(5), client, progress=progress.append)
+    assert len(client.requests) == requests
+    assert summary.calls == summary.sent_columns == summary.failed_calls == 3
+    assert summary.skipped_budget == 0 and not summary.stopped_by_budget
+    assert outcomes(tables) == ["error"] * 5
+    last = LLMCallError(kinds[-1])
+    assert f"Capa IA detenida: 3 llamadas seguidas fallaron. {last}" in progress
+    assert progress[-1] == ERRORS_MESSAGE.format(3, 3, 5)
+
+
+def test_success_resets_consecutive_failures():
+    client = FakeClient(fail={f"t{i}": LLMCallError("provider") for i in (0, 1, 3, 4)})
+    progress = []
+    tables, _, summary = review(one_per_table(5), client, progress=progress.append)
+    assert len(client.requests) == summary.calls == 5
+    assert summary.failed_calls == 4
+    assert outcomes(tables) == ["error", "error", "unchanged", "error", "error"]
+    assert not any("detenida" in message for message in progress)
+    assert progress[-2].startswith("Capa IA: 0 columnas subieron a personal; costo USD ")
+    assert progress[-1] == ERRORS_MESSAGE.format(4, 5, 4)
+
+
+def test_unanswered_candidate_is_reported_without_failed_calls():
+    progress = []
+    review(one_per_table(1), FakeClient(drop_columns=["una"]), progress=progress.append)
+    assert progress[-1] == ERRORS_MESSAGE.format(0, 1, 1)
+
+
+def test_invalid_response_is_repeated_once_and_charged_twice():
+    client = MaxSpendClient("invalid_response")
+    tables, _, summary = review(one_per_table(1), client)
+    assert outcomes(tables) == ["unchanged"]
+    assert [r.table for r in client.requests] == ["t0", "t0"]
+    assert summary.calls == summary.sent_columns == 1
+    assert summary.failed_calls == 0
+    assert summary.output_tokens == 8000
+    assert summary.input_tokens == sum(u.input_tokens for u in client.usages)
+    assert summary.cost_usd == cost_of(client.usages)
+
+
+def test_second_invalid_response_fails_the_call():
+    client = MaxSpendClient("invalid_response", "invalid_response")
+    tables, _, summary = review(one_per_table(2), client)
+    assert [r.table for r in client.requests] == ["t0", "t0", "t1"]
+    assert outcomes(tables) == ["error", "unchanged"]
+    assert summary.calls == 2 and summary.failed_calls == 1
+    assert summary.cost_usd == cost_of(client.usages)
+
+
+def test_invalid_response_is_not_repeated_without_budget():
+    client = MaxSpendClient("invalid_response")
+    tables, _, summary = review(one_per_table(2), client, max_usd=0.003)
+    assert [r.table for r in client.requests] == ["t0"]
+    assert outcomes(tables) == ["error", "skipped_budget"]
+    assert summary.calls == summary.failed_calls == 1
+    assert summary.skipped_budget == 1 and summary.stopped_by_budget
+    assert summary.cost_usd <= 0.003
+
+
+@pytest.mark.parametrize("kind", ["auth", "quota"])
+def test_fatal_error_on_repeat_stops_the_layer(kind):
+    client = MaxSpendClient("invalid_response", kind)
+    tables, _, summary = review(one_per_table(2), client)
+    assert [r.table for r in client.requests] == ["t0", "t0"]
+    assert outcomes(tables) == ["error", "error"]
+    assert summary.failed_calls == 1
+
+
+def test_calls_with_ambiguous_candidates_go_first(tmp_path):
+    def build():
+        return [
+            table("llana", column("una")), table("otra", column("dos")),
+            table("dudosa", column("tres"), column("cuatro", Status.AMBIGUOUS)),
+            table("final", column("cinco", Status.AMBIGUOUS)),
+        ]
 
     client = FakeClient()
-    with pytest.raises(BudgetExceeded) as caught:
-        review([table("piezas", column("una"))], client, max_usd=0.0001)
-    assert caught.value.estimate_usd > caught.value.max_usd == 0.0001
-    assert client.requests == []
+    tables, _, _ = review(build(), client)
+    assert [r.table for r in client.requests] == ["dudosa", "final", "llana", "otra"]
+    assert [c.name for c in client.requests[0].candidates] == ["tres", "cuatro"]
+    assert [t.name for t in tables] == ["llana", "otra", "dudosa", "final"]
+    path = tmp_path / "payload.jsonl"
+    review(build(), None, dry_run=path)
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        r.to_payload() for r in client.requests
+    ]
 
 
 def test_unknown_model_and_missing_client():

@@ -1,8 +1,10 @@
+import json
+import math
 from dataclasses import FrozenInstanceError
 
 import pytest
 
-from rastro.llm.client import TableRequest, Usage
+from rastro.llm.client import TableRequest, TableResponse, Usage
 
 
 def test_catalog_from_package(monkeypatch, tmp_path):
@@ -38,14 +40,18 @@ def test_unknown_model_has_fixed_message():
     assert messages[0] == messages[1]
 
 
-def test_estimate_uses_payload_characters_and_output_limit():
+def test_estimate_counts_payload_prompt_schema_and_output_limit():
     from rastro.llm.budget import estimate_call, load_prices
+    from rastro.llm.openai_client import _strict_schema
+    from rastro.llm.prompt import SYSTEM_PROMPT
 
     request = TableRequest(schema_name="s", table="á", columns=[], candidates=[])
     assert len(request.to_payload()) == 64
     price = load_prices().for_model("gpt-6-luna")
-    assert estimate_call(request, price) == pytest.approx((22 * 0.1 + 4000 * 0.5) / 1e6)
-    assert estimate_call(request, price, 17) == pytest.approx((22 * 0.1 + 17 * 0.5) / 1e6)
+    schema = json.dumps(_strict_schema(TableResponse.model_json_schema()))
+    tokens = math.ceil((64 + len(SYSTEM_PROMPT) + len(schema)) / 3)
+    assert estimate_call(request, price) == pytest.approx((tokens * 0.1 + 4000 * 0.5) / 1e6)
+    assert estimate_call(request, price, 17) == pytest.approx((tokens * 0.1 + 17 * 0.5) / 1e6)
 
 
 def test_budget_includes_exact_boundary_after_charging():

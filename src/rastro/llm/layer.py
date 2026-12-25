@@ -1,4 +1,3 @@
-import math
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -7,7 +6,7 @@ from pathlib import Path
 
 from rastro.detection.name_rules import category_sensitivity
 from rastro.detection.thresholds import CONFIDENCE_THRESHOLD
-from rastro.llm.budget import Budget, estimate_call, load_prices
+from rastro.llm.budget import Budget, estimate_call, estimate_input_tokens, load_prices
 from rastro.llm.candidates import select_candidates
 from rastro.llm.client import ColumnVerdict, LLMCallError, LLMClient, TableRequest, Usage
 from rastro.llm.payload import build_requests
@@ -25,6 +24,8 @@ from rastro.models import (
     Table,
 )
 
+MAX_CONSECUTIVE_FAILURES = 3
+
 
 @dataclass(frozen=True)
 class LLMOptions:
@@ -34,16 +35,6 @@ class LLMOptions:
     max_columns: int = 300
     dry_run: Path | None = None
     max_output_tokens: int = 4000
-
-
-class BudgetExceeded(Exception):
-    def __init__(self, estimate_usd: float, max_usd: float) -> None:
-        self.estimate_usd = estimate_usd
-        self.max_usd = max_usd
-        super().__init__(
-            f"La cota estimada de la capa IA (USD {estimate_usd:.4f}) supera el tope "
-            f"(USD {max_usd:.2f}). Baja --llm-max-columns o sube --llm-max-usd."
-        )
 
 
 @dataclass
@@ -99,8 +90,26 @@ def _charge(usage: Usage, budget: Budget, summary: LLMSummary) -> None:
     summary.cost_usd = budget.spent
 
 
+def _request(call: _Call, client: LLMClient, budget: Budget,
+             summary: LLMSummary) -> LLMCallError | None:
+    """Pide el veredicto y repite una vez una respuesta inválida, si cabe en el tope."""
+    for repeated in (False, True):
+        try:
+            result = client.classify(call.request)
+        except LLMCallError as error:
+            if error.usage is not None:
+                _charge(error.usage, budget, summary)
+            if repeated or error.kind != "invalid_response" or not budget.can_afford(call.estimate):
+                return error
+        else:
+            _charge(result.usage, budget, summary)
+            _apply_verdicts(call, result.verdicts, summary)
+            return None
+
+
 def _classify(calls: list[_Call], client: LLMClient, budget: Budget, summary: LLMSummary,
               progress: Callable[[str], None] | None) -> None:
+    consecutive_failures = 0
     for index, call in enumerate(calls):
         if not budget.can_afford(call.estimate):
             summary.stopped_by_budget = True
@@ -109,29 +118,32 @@ def _classify(calls: list[_Call], client: LLMClient, budget: Budget, summary: LL
                 summary.skipped_budget += len(remaining.columns)
             if progress:
                 progress(f"Capa IA: se alcanzó el tope; {summary.skipped_budget} candidatas "
-                         "quedaron sin revisar.")
+                         "quedaron sin revisar. Baja --llm-max-columns o sube --llm-max-usd.")
             break
 
         if progress:
             progress(f"Capa IA: llamada {index + 1}/{len(calls)}")
         summary.calls += 1
         summary.sent_columns += len(call.columns)
-        try:
-            result = client.classify(call.request)
-        except LLMCallError as error:
-            summary.failed_calls += 1
-            if error.usage is not None:
-                _charge(error.usage, budget, summary)
-            _mark(call.columns.values(), LLMOutcome.ERROR)
-            if error.kind in ("auth", "quota"):
-                for remaining in calls[index + 1:]:
-                    _mark(remaining.columns.values(), LLMOutcome.ERROR)
-                if progress:
-                    progress(f"Capa IA detenida: {error}")
-                break
+        error = _request(call, client, budget, summary)
+        if error is None:
+            consecutive_failures = 0
+            continue
+        summary.failed_calls += 1
+        consecutive_failures += 1
+        _mark(call.columns.values(), LLMOutcome.ERROR)
+        if error.kind in ("auth", "quota"):
+            stopped = f"Capa IA detenida: {error}"
+        elif consecutive_failures == MAX_CONSECUTIVE_FAILURES:
+            stopped = (f"Capa IA detenida: {MAX_CONSECUTIVE_FAILURES} llamadas seguidas "
+                       f"fallaron. {error}")
         else:
-            _charge(result.usage, budget, summary)
-            _apply_verdicts(call, result.verdicts, summary)
+            continue
+        for remaining in calls[index + 1:]:
+            _mark(remaining.columns.values(), LLMOutcome.ERROR)
+        if progress:
+            progress(stopped)
+        break
 
 
 def run_llm_layer(
@@ -173,13 +185,18 @@ def run_llm_layer(
                 estimate_call(request, price, options.max_output_tokens),
             ))
 
+    # Orden estable: primero las llamadas con alguna candidata ambigua.
+    calls.sort(key=lambda call: all(c.status != Status.AMBIGUOUS for c in call.columns.values()))
     total = float(sum(Decimal(str(call.estimate)) for call in calls))
     budget = Budget(options.max_usd, price)
     over_budget = not budget.can_afford(total)
     if progress:
         prefix = "Capa IA (dry-run)" if settings.dry_run else "Capa IA"
-        suffix = " Supera el tope." if settings.dry_run and over_budget else ""
-        tokens = sum(math.ceil(len(call.request.to_payload()) / 3) for call in calls)
+        suffix = ""
+        if over_budget:
+            suffix = (" Supera el tope." if settings.dry_run else
+                      " Supera el tope: parte de las candidatas puede quedar sin revisar.")
+        tokens = sum(estimate_input_tokens(call.request) for call in calls)
         output_tokens = len(calls) * options.max_output_tokens
         progress(f"{prefix}: {summary.candidate_columns} candidatas, {len(calls)} llamadas, "
                  f"{tokens} tokens de entrada estimados y hasta {output_tokens} "
@@ -188,12 +205,17 @@ def run_llm_layer(
         with options.dry_run.open("w", encoding="utf-8") as stream:
             for call in calls:
                 stream.write(call.request.to_payload() + "\n")
-    elif over_budget:
-        raise BudgetExceeded(total, options.max_usd)
     else:
         _classify(calls, client, budget, summary, progress)
     if progress:
         progress(f"Capa IA: {summary.upgraded_columns} columnas subieron a personal; "
                  f"costo USD {summary.cost_usd:.4f}.")
+        errors = sum(
+            column.llm_review is not None and column.llm_review.outcome == LLMOutcome.ERROR
+            for table in reviewed for column in table.columns
+        )
+        if summary.failed_calls or errors:
+            progress(f"Capa IA: {summary.failed_calls} de {summary.calls} llamadas fallaron; "
+                     f"{errors} candidatas quedaron sin revisar por errores.")
     summary.duration_s = time.monotonic() - started
     return reviewed, settings, summary

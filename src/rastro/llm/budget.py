@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cache
 from importlib.resources import files
 
 import yaml
 
-from rastro.llm.client import TableRequest, Usage
+from rastro.llm.client import TableRequest, TableResponse, Usage
+from rastro.llm.openai_client import _strict_schema
+from rastro.llm.prompt import SYSTEM_PROMPT
 
 
 class UnknownModel(Exception):
@@ -51,9 +55,19 @@ def load_prices() -> Prices:
     )
 
 
+@cache
+def _fixed_characters() -> int:
+    """Prompt de sistema y esquema de salida: viajan en cada petición."""
+    schema = _strict_schema(TableResponse.model_json_schema())
+    return len(SYSTEM_PROMPT) + len(json.dumps(schema))
+
+
+def estimate_input_tokens(request: TableRequest) -> int:
+    return math.ceil((len(request.to_payload()) + _fixed_characters()) / 3)
+
+
 def estimate_call(request: TableRequest, price: ModelPrice, max_output_tokens: int = 4000) -> float:
-    input_tokens = math.ceil(len(request.to_payload()) / 3)
-    return float(price._cost(input_tokens, 0, max_output_tokens))
+    return float(price._cost(estimate_input_tokens(request), 0, max_output_tokens))
 
 
 class Budget:
