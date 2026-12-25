@@ -115,11 +115,11 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E95 guion VHS del GIF (T13) | F7 · lote 6 | integrado; GIF grabado (`3bba0f1`) | Ninguno |
 | E96 README de `0.1.0`: métricas, demo y Docker (T14) | F7 · lote 7 | integrado | Ninguno |
 | E97 versión final `0.1.0` (T15) | F7 · lote 7 | integrado | Ninguno |
-| E99 enmascarado por subpalabra y tokens opacos (0.1.1) | 0.1.1 · lote 1 | entregado y auditado | Propietario: aceptar |
-| E100 credenciales fuera de las candidatas de la IA (0.1.1) | 0.1.1 · lote 1 | entregado y auditado | Propietario: aceptar |
-| E103 cliente OpenAI: reintentos y URL oficial (0.1.1) | 0.1.1 · lote 1 | entregado y auditado | Propietario: aceptar |
-| E102 presupuesto con resultado parcial y fallos visibles (0.1.1) | 0.1.1 · lote 2 | listo | Tras integrar el lote 1 |
-| E104 SQL no leído registrado como `unparsed` (0.1.1) | 0.1.1 · lote 2 | listo | Tras integrar el lote 1 |
+| E99 enmascarado por subpalabra y tokens opacos (0.1.1) | 0.1.1 · lote 1 | integrado en `feat/version-0-1-1` (aceptado 2026-12-25; conjunto 2211 OK) | — |
+| E100 credenciales fuera de las candidatas de la IA (0.1.1) | 0.1.1 · lote 1 | integrado en `feat/version-0-1-1` (aceptado 2026-12-25; conjunto 2211 OK) | — |
+| E103 cliente OpenAI: reintentos y URL oficial (0.1.1) | 0.1.1 · lote 1 | integrado en `feat/version-0-1-1` (aceptado 2026-12-25; conjunto 2211 OK) | — |
+| E102 presupuesto con resultado parcial y fallos visibles (0.1.1) | 0.1.1 · lote 2 | en curso | Auditar |
+| E104 SQL no leído registrado como `unparsed` (0.1.1) | 0.1.1 · lote 2 | en curso | Auditar |
 | E101 README de 0.1.1 | 0.1.1 · lote 3 | borrador | Tras integrar el lote 2 |
 
 Desde el 2026-12-24 y hasta aviso del propietario, los encargos los implementa un subagente Sonnet 5.5 (Codex sin cuota); Claude audita igual que antes.
