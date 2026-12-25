@@ -34,6 +34,8 @@ _PARTS = re.compile(r"[\s'-]")
 _EDGES = """.,;:!?¡¿()[]{}"'«»"""
 _URL_TRAILING = _EDGES + "…“”‘’"
 _LIMIT = 300
+# Letras de los escapes de JSON de un carácter (`\n`, `\r`, `\t`, `\b`, `\f`).
+_ESCAPE_LETTERS = frozenset("nrtbf")
 
 
 def _fold(word: str) -> str:
@@ -171,21 +173,37 @@ def _is_opaque(core: str) -> bool:
     return False
 
 
-def _mask_sequence(sequence: str, words: frozenset[str]) -> str:
+def _is_name(word: str, words: frozenset[str]) -> bool:
+    return len(word) >= 2 and _fold(word) in words
+
+
+def _mask_sequence(sequence: str, words: frozenset[str], after_backslash: bool) -> str:
     if _fold(sequence) in words:
         return "<NOMBRE>"
     chunks = _camel_chunks(sequence)
+    if after_backslash and sequence[0] in _ESCAPE_LETTERS:
+        # La primera letra puede ser la de un escape pegado al nombre: se busca también sin ella.
+        head = chunks[0]
+        head_is_name = _is_name(head, words)
+        if _is_name(sequence[1:], words):
+            return "<NOMBRE>" if head_is_name else f"{sequence[0]}<NOMBRE>"
+        if not head_is_name and len(head) > 1:
+            chunks[:1] = head[0], head[1:]
     if len(chunks) == 1:
         return sequence
-    return "".join("<NOMBRE>" if len(chunk) >= 2 and _fold(chunk) in words else chunk
-                   for chunk in chunks)
+    return "".join("<NOMBRE>" if _is_name(chunk, words) else chunk for chunk in chunks)
 
 
 def _mask_names_in(core: str) -> str:
     words = name_dictionary()
 
     def mask_text(text: str) -> str:
-        return _LETTERS.sub(lambda match: _mask_sequence(match[0], words), text)
+        return _LETTERS.sub(
+            lambda match: _mask_sequence(
+                match[0], words, text.endswith("\\", 0, match.start())
+            ),
+            text,
+        )
 
     pieces = []
     start = 0
@@ -255,8 +273,11 @@ def semantic_mask(value: str) -> str:
                     sentence_start = True
             else:
                 masked = _mask_token(token, sentence_start)
-                if sentence_start and masked == token:
-                    masked = _propagate_name(token, fragment, match.end())
+                if sentence_start and "<CODIGO>" not in masked:
+                    # Sobre el token original: puede venir ya enmascarado solo en parte.
+                    propagated = _propagate_name(token, fragment, match.end())
+                    if propagated != token:
+                        masked = propagated
                 pieces.append(masked)
                 sentence_start = token.endswith((".", "!", "?"))
     result = "".join(pieces)
