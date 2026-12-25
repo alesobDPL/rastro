@@ -52,11 +52,34 @@ CREDENTIAL_NAMES = [
     # clave
     "clave", "Clave", "clave_acceso", "usuario_clave", "clave_secreta", "claveApi",
     "clave_sesion",
+    # pass, passcode y credential como token entero
+    "user_pass", "USER_PASS", "UserPass", "passcode", "passcodes", "PASSCODE",
+    "aws_credential", "aws_credentials", "AwsCredentials", "CREDENTIALS",
+    # prefijo y token pegados
+    "accesstoken", "accesstokens", "ACCESSTOKEN", "refreshtoken", "refreshtokens",
+    "authtoken", "authtokens", "apitoken", "apitokens", "sessiontoken", "SESSIONTOKEN",
+    "sessiontokens", "bearertoken", "bearertokens", "resettoken", "resettokens",
+    "csrftoken", "csrftokens", "user_accesstoken",
+    # prefijo y key pegados
+    "secretkey", "secretkeys", "SECRETKEY", "privatekey", "privatekeys", "accesskey",
+    "accesskeys", "encryptionkey", "encryptionkeys", "APIKEY", "aws_secretkey",
+    # secret pegado
+    "clientsecret", "clientsecrets", "CLIENTSECRET", "apisecret", "apisecrets",
+    "appsecret", "appsecrets",
+    # formas pegadas en español
+    "claveacceso", "claveaccesos", "claveusuario", "claveusuarios", "clavesecreta",
+    "clavesecretas", "claveprivada", "claveprivadas", "claveapi", "claveapis",
+    "clavesesion", "clavesesiones", "claveunica", "claveunicas", "CLAVEUNICA", "clavesii",
+    "CLAVESII", "tokenacceso", "tokenaccesos", "tokensesion", "tokensesiones",
+    # clave con unica o sii
+    "clave_unica", "Clave_Única", "ClaveUnica", "clave_sii", "ClaveSII", "claves_sii",
+    "clave_del_sii",
 ]
 
 NOT_CREDENTIAL_NAMES = [
     "clave_campana", "token_retorno", "llave_ingreso", "credencial_entregada",
     "spin", "pinza", "hashtag", "secretaria", "asalto",
+    "passport", "pasaporte", "compass", "bypass", "pasajero", "clave_producto",
     "id", "email", "tinta",
 ]
 
