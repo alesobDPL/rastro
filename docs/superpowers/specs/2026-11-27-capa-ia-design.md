@@ -85,6 +85,8 @@ Una columna es candidata si cumple una de estas dos condiciones:
 
 Se incluyen todos los tipos de datos. Las columnas de tipos que F1 no muestrea (fechas, booleanos) van sin muestras, solo con su nombre y el contexto. Las columnas con estado `personal` nunca se envían.
 
+**Precisión P-B (Aprobada 2026-12-24, versión 0.1.1, encargo E100):** una columna con nombre de credencial no es candidata, sea cual sea su estado. Su nombre sigue en el contexto de la tabla.
+
 Límites: `--llm-max-columns` (por defecto 300) por escaneo. Si una tabla tiene más de 25 candidatas, se divide en llamadas de hasta 25. El contexto de la tabla va completo en cada parte. Las columnas que quedan fuera por el límite registran `skipped_limit`.
 
 ### 7.3 Enmascarado semántico (para la IA)
@@ -99,6 +101,8 @@ Es una función pura, distinta del enmascarador de F1 (que sigue rigiendo el JSO
 5. Las demás palabras se conservan, también en minúsculas ("paciente con diabetes tipo #").
 
 Después del enmascarado se recorta a 300 caracteres. Por columna se envían hasta 5 valores **distintos después de enmascarar**, más la fracción de nulos y el largo promedio. Cada valor ya tiene como máximo 1.000 caracteres, igual que en F1.
+
+**Precisión P-A (Aprobada 2026-12-24, versión 0.1.1, encargo E99):** en el punto 2, la búsqueda en el diccionario se hace también en cada subpalabra, separada por cualquier carácter que no sea letra o por camelCase. En el punto 4, `<CODIGO>` cubre además los tokens opacos solo de letras (prefijos de credencial conocidos, mezcla anómala de mayúsculas y secuencias largas casi sin vocales).
 
 Lo que sigue saliendo, y el propietario lo aceptó el 2026-11-27: palabras comunes del texto libre (diagnósticos, oficios, nombres de calles sin número) y nombres escritos en minúscula que no están en el diccionario. El README lo declara así.
 
@@ -128,7 +132,7 @@ class LLMClient(Protocol):
     def classify(self, request: TableRequest) -> TableResult   # resultado + uso de tokens
 ```
 
-- `OpenAIClient`: API Responses, salida estructurada, `store: false`, un reintento con espera ante errores 429 y 5xx, y tiempo máximo de 60 s por llamada.
+- `OpenAIClient`: API Responses, salida estructurada, `store: false`, hasta 3 peticiones por llamada, con espera creciente y `Retry-After` de 30 s como máximo, ante 429, 5xx, tiempo agotado y errores de conexión, y tiempo máximo de 60 s por petición. La URL del proveedor es siempre la oficial: la variable `OPENAI_BASE_URL` no tiene efecto. **Precisión P-C (Aprobada 2026-12-24, versión 0.1.1).**
 - `FakeClient`: determinista y sin red. Responde según reglas configurables en las pruebas (por ejemplo, «si una muestra contiene `diabetes`, `sensitive/health` con 0,9») y reporta un uso de tokens simulado, para probar el presupuesto. *(Decisión de Claude, Aprobado como costura mínima por el propietario el 2026-11-27.)*
 
 No hay registro de proveedores ni `--llm-provider`. Agregar otro proveedor es trabajo de otra funcionalidad.
@@ -168,10 +172,12 @@ Precios verificados el 2026-11-27 en la página oficial de precios de OpenAI (ni
 Los tokens de razonamiento se cobran como salida. Sin verificar: si estos modelos aceptan `temperature`; qué niveles de esfuerzo admite `gpt-5-nano` (su página no lo dice); si la página de modelos tiene algo más detrás de su enlace «ver más» (revisé la portada y la página de precios, que no lo muestran). El diseño no depende de `temperature`, porque mide la variación entre corridas.
 
 - **Tabla de precios** en `src/rastro/llm/prices.yml`, con `verified_at`, URL de la fuente y los precios por modelo. Un modelo que no está en la tabla devuelve exit 2: sin precio no hay tope.
-- **Estimación previa** (cota superior): por cada llamada, `ceil(caracteres_del_payload / 3)` tokens de entrada más `max_output_tokens` de salida, a precio completo. *(Decisión de Claude: no se agrega un tokenizador como dependencia.)* Si la cota supera `--llm-max-usd`, no se hace ninguna llamada y el escaneo termina con exit 2 y un mensaje que sugiere bajar `--llm-max-columns` o subir el tope.
-- **Durante el escaneo:** el costo real sale del `usage` de cada respuesta (entrada, entrada en caché, salida y razonamiento). Antes de cada llamada se comprueba que `gastado + cota de esta llamada ≤ tope`. Si no cabe, la capa se detiene, las candidatas restantes quedan `skipped_budget` y `summary.llm.stopped_by_budget = true`. El escaneo termina con exit 0.
+- **Estimación previa:** por cada llamada, `ceil(caracteres / 3)` tokens de entrada, contando payload, prompt de sistema y esquema de salida, más `max_output_tokens` de salida, a precio completo. *(Decisión de Claude: no se agrega un tokenizador como dependencia.)* La suma se informa por stderr. Si supera `--llm-max-usd`, se avisa y el escaneo sigue: no hay corte previo. **Enmienda EN-1 (Aprobada 2026-12-24, versión 0.1.1; reemplaza el corte previo con exit 2).**
+- **Durante el escaneo:** el costo real sale del `usage` de cada respuesta (entrada, entrada en caché, salida y razonamiento). Antes de cada llamada, y antes de repetirla por un JSON inválido, se comprueba que `gastado + cota de esta llamada ≤ tope`. Si una llamada nueva no cabe, la capa se detiene, las candidatas restantes quedan `skipped_budget` y `summary.llm.stopped_by_budget = true`, aunque no se haya hecho ninguna. Si lo que no cabe es la repetición, esa llamada cuenta como fallida.
+- **Orden:** primero las llamadas con alguna candidata `ambiguous`; el resto conserva su orden.
+- **Resultado parcial:** agotar el tope o acumular fallos nunca descarta el escaneo. Se escribe el JSON y el código es 0. Un aviso por stderr dice cuántas llamadas fallaron y cuántas candidatas quedaron sin revisar; el JSON lo registra en `failed_calls`, `skipped_budget`, `stopped_by_budget` y el resultado de cada columna. No cambia el contrato JSON: todos los campos ya existen en la versión 4.
 - `--llm-max-usd` por defecto **0,15**. La cota previa de `gpt-6-luna` para el dataset completo es de unos USD 0,13, así que cabe.
-- Un error del proveedor (red, 4xx, 5xx tras el reintento) deja esas columnas en `error` y el escaneo sigue. Un 401 (clave inválida) o un 429 por cuota agotada detiene la capa de inmediato. Ningún mensaje incluye la clave ni el payload.
+- Un error del proveedor (red, 4xx, 5xx tras los reintentos) deja esas columnas en `error` y el escaneo sigue. Un 401 (clave inválida), un 429 por cuota agotada o **tres llamadas fallidas seguidas** detienen la capa, y las candidatas restantes quedan en `error`. Ningún mensaje incluye la clave ni el payload.
 
 ### 7.8 CLI
 

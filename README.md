@@ -1,17 +1,18 @@
 # rastro
 
-Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras nunca se guardan en el reporte.
+Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte. Todo corre en local, **sin que los datos salgan de tu máquina**, salvo que actives la [capa de IA](#capa-de-ia-opcional) (`--llm`), que envía a OpenAI los nombres de esquema, tablas y columnas, otros metadatos de las tablas y unas pocas muestras ya enmascaradas. Los valores de las muestras se guardan enmascarados en el JSON.
 
 ## Métricas medidas
 
 | Medición | Fecha | Versión | Partición | Precisión | Exhaustividad | Exhaustividad en sensibles |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Reglas (`rastro scan`)](#resultados-2026-11-27) | 2026-11-27 | 0.1.0 | `holdout` | 0,923 | 0,585 | 0,321 |
+| [Solo reglas (`rastro scan`)](#resultados-con-la-capa-de-ia-2026-11-30) | 2026-11-30 | 0.1.0 | `sealed` | 0,500 | 0,327 | 0,000 |
 | [Reglas + capa de IA (`low`)](#resultados-con-la-capa-de-ia-2026-11-30) | 2026-11-30 | 0.1.0 | `sealed` | 0,689 | 0,843 | 0,509 |
+| [Solo reglas (`rastro scan`)](#resultados-2026-11-27) | 2026-11-27 | 0.1.0 | `holdout` | 0,923 | 0,585 | 0,321 |
 | [Escaneo de código (`scan-code`)](#resultados-del-escaneo-de-código-2026-12-10) | 2026-12-10 | 0.1.0 | `holdout` | 0,938 | 1,000 | 0,800 |
 | [`check-migrations`](#medición-frente-a-rastro-scan) | 2026-12-14 | 0.1.0 | `holdout` | 0,9167 | 0,5366 | 0,3214 |
 
-Para una base desconocida, las cifras que mejor estiman el desempeño son las de `holdout` para las reglas, el escaneo de código y las migraciones, y las de `sealed` (sellado) para la capa de IA, porque esas particiones no se usaron para ajustar las reglas ni el prompt (ver [Medir la calidad](#medir-la-calidad)).
+Para una base desconocida, la mejor estimación es la de `sealed` (sellado), con y sin IA: son dominios nuevos, creados después de congelar las reglas y el prompt. En ese conjunto, las reglas solas no detectaron ninguna columna sensible. `holdout` es un dato secundario para las reglas y sigue siendo la referencia para el escaneo de código y las migraciones, que no se midieron en `sealed` (ver [Medir la calidad](#medir-la-calidad)).
 
 > Rastro escanea el esquema y una muestra de cada columna con reglas por nombre y por patrón. Si lo pides, una segunda capa de IA (OpenAI) revisa las columnas dudosas. Usa `rastro report` para generar reportes y `rastro.yml` para marcar falsos positivos. Con el extra `code`, `rastro scan-code` busca posibles fugas de datos personales en logs y SDK de analítica del código local (ver [Escaneo de código (extra `code`)](#escaneo-de-código-extra-code)). Ver [hoja de ruta](https://github.com/alesobDPL/rastro/blob/main/docs/hoja-de-ruta.md).
 
@@ -51,13 +52,33 @@ $env:RASTRO_DB_URL = "postgresql://usuario:clave@host:5432/base"
 La imagen `ghcr.io/alesobdpl/rastro` incluye los extras `code`, `mysql` y `llm`.
 
 ```bash
-docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.0 --help
-docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.0 scan-code .
+docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.1 --help
+docker run --rm -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.1 scan-code .
 ```
 
 La imagen usa `WORKDIR /work` y `ENTRYPOINT ["rastro"]`. Corre con un usuario sin privilegios (uid 10001).
 
-Usa la etiqueta de la versión exacta (`0.1.0`). La etiqueta `latest` solo existe para versiones finales. Si importa la reproducibilidad, fija la imagen por digest (`ghcr.io/alesobdpl/rastro@sha256:…`).
+En Linux, `-o salida.json` falla si la carpeta montada no permite escribir al uid 10001. Para escribir con tu usuario, pasa `--user`:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/alesobdpl/rastro:0.1.1 scan-code . -o salida.json
+```
+
+Para escanear una base que corre en el host, define `RASTRO_DB_URL` en tu shell y pásala con `-e`, sin escribir la clave en el comando. En la URL, el host es `host.docker.internal`. Primero ejecuta solo esta línea y pega la URL: `read -rs` no la muestra ni la guarda en el historial.
+
+```bash
+read -rs RASTRO_DB_URL && export RASTRO_DB_URL
+```
+
+Después, escanea:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -e RASTRO_DB_URL --add-host=host.docker.internal:host-gateway ghcr.io/alesobdpl/rastro:0.1.1 scan -o reporte.json
+```
+
+En Linux, si la base solo escucha en `127.0.0.1`, el contenedor no la alcanza por `host.docker.internal`. La base tiene que escuchar también en la interfaz que usa Docker y permitir esa conexión en su configuración de acceso; no hace falta abrirla a todas las redes.
+
+Usa la etiqueta de la versión exacta (`0.1.1`). La etiqueta `latest` solo existe para versiones finales. Si importa la reproducibilidad, fija la imagen por digest (`ghcr.io/alesobdpl/rastro@sha256:…`).
 
 La imagen es pesada (cientos de MB) porque incluye Semgrep. Los avisos de licencia están dentro de la imagen, en `/usr/share/doc/rastro/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.txt`). El archivo `THIRD_PARTY_NOTICES.txt` lista los componentes de terceros conocidos, pero algunos binarios, como `semgrep-core`, incluyen componentes enlazados estáticamente que no se pueden enumerar por completo, por lo que la lista es de mejor esfuerzo y no pretende ser exhaustiva.
 
@@ -128,11 +149,11 @@ rastro scan --llm --llm-effort none --llm-max-usd 0.05
 rastro scan --llm-dry-run peticiones.jsonl          # guarda lo que se enviaría y estima el costo, sin red ni clave
 ```
 
-**Qué sale hacia OpenAI.** Una petición por tabla con: el nombre del esquema y de la tabla, y de **todas** sus columnas con su tipo, su estado por reglas y sus categorías (contexto); y, solo para las columnas candidatas (las ambiguas, o las no personales sin ningún hallazgo de las reglas y que no son claves), la fracción de nulos, el largo promedio y unas pocas muestras de valores **ya enmascaradas**. Las columnas ya marcadas como personales nunca envían muestras. El enmascarado reemplaza nombres propios por `<NOMBRE>`, RUT por `<RUT>`, correos por `<EMAIL>`, teléfonos por `<TELEFONO>`, códigos por `<CODIGO>` y los dígitos por `#`, también en nombres adyacentes dentro de razones sociales y direcciones. Con `--llm-dry-run` puedes revisar el contenido exacto antes de enviar nada.
+**Qué sale hacia OpenAI.** Una petición por tabla (varias si tiene más de 25 candidatas) con: el nombre del esquema y de la tabla, y de **todas** sus columnas con su tipo, su estado por reglas y sus categorías (contexto); y, solo para las columnas candidatas (las ambiguas, o las no personales sin ningún hallazgo de las reglas y que no son claves), la fracción de nulos, el largo promedio y unas pocas muestras de valores **ya enmascaradas**. Las columnas ya marcadas como personales nunca envían muestras. Las columnas con nombre de credencial (contraseñas, tokens, claves de API, PIN) no se envían como candidatas y sus muestras no salen; su nombre sí, como contexto de la tabla. El enmascarado reemplaza nombres propios por `<NOMBRE>`, RUT por `<RUT>`, correos por `<EMAIL>`, teléfonos por `<TELEFONO>`, códigos por `<CODIGO>` y los dígitos por `#`, también en nombres adyacentes dentro de razones sociales y direcciones. Reconoce además los nombres frecuentes pegados por comas, puntos, guiones bajos o camelCase, o dentro de un JSON. Las peticiones van siempre a la URL oficial de OpenAI: `OPENAI_BASE_URL` no tiene efecto. Con `--llm-dry-run` puedes revisar el contenido exacto antes de enviar nada.
 
-**Lo que puede salir igual.** El texto libre sin identificadores sigue legible, incluido contenido sensible como una descripción clínica («paciente felino con diabetes»). Un nombre infrecuente aislado, o seguido de minúsculas, puede escaparse del enmascarado: es un riesgo residual conocido y aceptado. Revisa con `--llm-dry-run` antes de usarlo con datos reales. Los datos enviados quedan sujetos a las condiciones de uso y de tratamiento de datos de OpenAI; consúltalas antes de usar la capa con una base real. Este documento no es asesoría legal.
+**Lo que puede salir igual.** El texto libre sin identificadores sigue legible, incluido contenido sensible como una descripción clínica («paciente felino con diabetes»). También pueden salir igual los nombres infrecuentes, los nombres pegados en minúsculas, los nombres de usuario abreviados (como `pperez`) y un secreto guardado en una columna cuyo nombre no lo delata: es un riesgo residual conocido y aceptado. Revisa con `--llm-dry-run` antes de usarlo con datos reales. Los datos enviados quedan sujetos a las condiciones de uso y de tratamiento de datos de OpenAI; consúltalas antes de usar la capa con una base real. Este documento no es asesoría legal.
 
-**Costo.** Una llamada por tabla, con tope por escaneo (`--llm-max-usd`, 0,15 por defecto): al alcanzarlo, las columnas restantes quedan sin revisar por la IA (se registran como `skipped_budget` en el reporte). En la medición final, escanear los cinco esquemas del dataset (236 columnas candidatas, 66 llamadas, todas enviadas) costó entre USD 0,007 y 0,012 por escaneo (466 columnas en total, de las cuales el 51 % fue enviado al modelo), es decir, entre USD 0,0015 y 0,0026 por cada 100 columnas, con un escaneo de 2 a 5 minutos. Son precios de `gpt-6-luna` verificados el 2026-11-27 (USD 0,10 por millón de tokens de entrada, USD 0,50 de salida); cambian, revísalos en OpenAI.
+**Costo.** Antes de cada llamada se comprueba que su cota de costo cabe en el tope del escaneo (`--llm-max-usd`, 0,15 por defecto). Si no cabe, la capa se detiene, las candidatas restantes quedan `skipped_budget` y el escaneo termina con código 0 y su JSON. Las llamadas de las tablas con columnas ambiguas se hacen primero. Tras 3 llamadas seguidas fallidas la capa se detiene. Si quedan candidatas sin revisar por el tope de costo o por fallos, Rastro lo avisa por stderr y lo registra en `summary.llm` (`failed_calls`, `skipped_budget`). El tope usa el consumo que informa el proveedor, así que una petición cortada por tiempo podría cobrarse sin aparecer. En la medición final, escanear los cinco esquemas del dataset (236 columnas candidatas, 66 llamadas, todas enviadas) costó entre USD 0,007 y 0,012 por escaneo (466 columnas en total, de las cuales el 51 % fue enviado al modelo), es decir, entre USD 0,0015 y 0,0026 por cada 100 columnas, con un escaneo de 2 a 5 minutos. Son precios de `gpt-6-luna` verificados el 2026-11-27 (USD 0,10 por millón de tokens de entrada, USD 0,50 de salida); cambian, revísalos en OpenAI.
 
 ## Reportes y rastro.yml
 
@@ -150,6 +171,13 @@ El reporte es una vista del JSON v3 o v4 y se genera sin conectarse a la base.
 Omite las muestras enmascaradas y la evidencia de los hallazgos. Del origen
 solo muestra el motor y el nombre de la base, sin host, puerto ni usuario.
 Si tienes un JSON de una versión anterior, vuelve a generarlo con `rastro scan`.
+
+**El JSON es un archivo sensible.** Las muestras enmascaradas conservan parte
+de la forma del valor: iniciales, largo de las palabras y puntuación; en el RUT,
+el primer dígito y el verificador; en teléfonos, tarjetas y patentes, algunos
+dígitos o letras. Además, el JSON incluye el host, el puerto, la base y el
+usuario de la conexión. Guárdalo como dato interno y, para compartir, usa el
+reporte de `rastro report`.
 
 Cada escaneo incluye un puntaje de riesgo de 0 a 100 para las tablas y columnas
 evaluadas. Los niveles son bajo (menos de 35), medio (35–59), alto (60–79) y
@@ -214,7 +242,7 @@ Una columna cuenta como detectada solo si queda como *personal*; *ambigua* cuent
 
 «Antes» es la línea base con las reglas del primer lote; «después», con la ronda de ajuste hecha mirando solo `dev`.
 
-**Cómo leerlos con honestidad.** La mejora en `dev` es real, pero en gran parte es específica de ese vocabulario: en `holdout`, que no se tocó, la exhaustividad y la exhaustividad en sensibles no cambiaron, y solo mejoró la precisión (un falso positivo menos). La cifra que mejor estima el desempeño sobre una base desconocida es la de `holdout`: **un 58 % de las columnas personales y un 32 % de las sensibles**. Con 70 columnas, además, cada columna mueve las cifras más de un punto. Son datos sintéticos; no equivalen a una base real.
+**Cómo leerlos con honestidad.** La mejora en `dev` es real, pero en gran parte es específica de ese vocabulario: en `holdout`, que no se tocó, la exhaustividad y la exhaustividad en sensibles no cambiaron, y solo mejoró la precisión (un falso positivo menos). En `holdout` se detectó **un 58 % de las columnas personales y un 32 % de las sensibles**, pero es un dato secundario. Para una base desconocida, la mejor estimación es el **sellado** (ver [Resultados con la capa de IA](#resultados-con-la-capa-de-ia-2026-11-30)): ahí las reglas solas no detectaron ninguna columna sensible. Con 70 columnas, además, cada columna mueve las cifras más de un punto. Son datos sintéticos; no equivalen a una base real.
 
 ### Resultados con la capa de IA (2026-11-30)
 
@@ -313,6 +341,8 @@ Rastro clasifica los nombres que encuentra en los argumentos (variables, atribut
 ### Qué no detecta
 
 - Flujos entre expresiones, como `data = req.body; logger.info(data)`.
+- Métodos: un dato seguido de una llamada, como `user.email.lower()` o `rut.strip()`.
+- Objetos envueltos: un objeto completo dentro de otra expresión, como `JSON.stringify(user)`, `vars(user)`, `f"{user}"` o `{...user}`. Solo se reconoce cuando se pasa directamente.
 - Envíos con `fetch` o `requests.post`, ni SDK que no estén en la tabla.
 - Destinos de logs configurados fuera del código.
 - Nombres opacos sin `--inventory` o que no figuran entre los nombres que aporta el inventario.
@@ -473,6 +503,8 @@ Marca `privacy-ci` como **check obligatorio** en la protección de la rama y exi
 - Un nombre opaco como `campo_7 TEXT` puede ocultar datos personales. El lector reconoce definiciones de columnas en `CREATE TABLE` y operaciones como `ADD COLUMN` o `RENAME COLUMN` en `ALTER TABLE`. Su cobertura de la sintaxis de cada versión es parcial. Las sentencias que se registran como no reconocidas se cuentan sin reproducir su texto.
 - En `postgres`, el lector salta las líneas de metacomandos de psql, como `\set`, cuando `\` es el primer carácter no blanco de la línea y está fuera de cadenas, identificadores entre comillas y comentarios. En MySQL, `ADD PARTITION` añade una partición y se excluye del recuento de columnas.
 - Una cadena, un identificador entre comillas, un comentario de bloque o un bloque de *dollar-quoting* sin cerrar cuentan como sentencia no reconocida. También cuentan como no reconocidas `CREATE OR REPLACE TABLE`, `CREATE FOREIGN TABLE` y `CREATE SCHEMA … CREATE TABLE`.
+- Algunas sentencias se cuentan como no reconocidas sin analizar su contenido: en `postgres`, los bloques `DO`, `SELECT … INTO` y `CREATE TYPE … AS (…)`; en `mysql`, `PREPARE … FROM` y los comentarios ejecutables `/*! … */` (salvo los de `SET`). Lo mismo pasa con un `ALTER TABLE` cuya acción el lector no logra leer, como `ALTER TABLE t * ADD COLUMN`.
+- Un `pass` con sentencias no reconocidas exige revisarlas a mano. En `postgres`, el cuerpo de funciones y procedimientos se ignora sin aviso.
 - Con el checkout del ejemplo se lee el *merge commit* que GitHub prepara para el PR. Si se modifica una migración antigua, se revisa el archivo completo y pueden reaparecer pendientes de líneas anteriores. Cada aparición se informa por separado, sin reconstruir el esquema final.
 - Rastro pasa a minúsculas los identificadores sin comillas en ambos dialectos. En MySQL, la distinción de mayúsculas en nombres de tabla depende del sistema. Escribe las marcas en minúsculas para esos identificadores.
 - Se rechazan rutas absolutas y rutas que salen del directorio de trabajo. El análisis admite hasta 500 archivos y 1 MiB por archivo. El informe identifica los que exceden esos topes (`skipped_limit`, `skipped_too_large`), los enlaces simbólicos (`skipped_symlink`), los archivos que no son UTF-8 (`skipped_encoding`) y los ilegibles (`unreadable`). Una omisión por sí sola no cambia el código de salida.
@@ -510,6 +542,8 @@ Con reglas solas, Rastro no detecta bien dos tipos de columna. La capa de IA los
 - **Nombres de columna opacos o abreviados** (códigos internos, siglas, nombres sin relación con su contenido) cuando el contenido no calza con un patrón.
 - Los datos **sensibles** (salud, etc.) dependen casi por completo del nombre de la columna; por eso su exhaustividad es la más baja.
 - La muestra son las primeras filas, no una muestra aleatoria.
+- **JSON:** una columna `json` o `jsonb` se muestrea, pero no se revisan sus claves ni sus valores internos. Si su nombre no la delata, las reglas la dejan **no personal** aunque contenga RUT o correos.
+- **Columnas poco pobladas:** los patrones por valor necesitan al menos 5 valores no nulos dentro de la muestra; con menos, solo cuenta el nombre.
 - **Solo tablas, no vistas:** las vistas no se escanean.
 - **La precisión sintética es optimista:** algunos tokens de nombre son amplios (por ejemplo `monto` o `menor`) y pueden dar falsos positivos en bases reales, que el dataset sintético no ejercita.
 

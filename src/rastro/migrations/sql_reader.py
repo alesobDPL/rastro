@@ -15,6 +15,8 @@ _DOLLAR = re.compile(r"\$(?:[^\W\d][\w]*)?\$")
 _NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _MYSQL_QUOTE_ESCAPE = re.compile(r'\\(.)|""', re.DOTALL)
+# Comentario que MySQL o MariaDB ejecutan; los que empiezan por SET se ignoran.
+_EXECUTABLE_COMMENT = re.compile(r"/\*M?!(?![0-9]*\s*[Ss][Ee][Tt](?![\w$]))")
 
 _TABLE_MODIFIERS = {"temp", "temporary", "unlogged", "global", "local"}
 _CONSTRAINTS = {
@@ -128,6 +130,8 @@ def _tokens(text: str, dialect: Dialect) -> Iterator[_Token]:
             if end is None:
                 yield _Token("broken", line)
                 return
+            if mysql and _EXECUTABLE_COMMENT.match(text, i):
+                token = _Token("executable", line)
         elif char in "'\"" or (mysql and char == "`") or (
             postgres and char in "eE" and text.startswith("'", i + 1)
         ):
@@ -160,27 +164,34 @@ def _tokens(text: str, dialect: Dialect) -> Iterator[_Token]:
             token = _Token(char if char in ";.,()[]" else "other", line)
         if token is not None:
             yield token
-            at_boundary = token.kind in {";", "delimiter"}
+            # Un comentario no cambia dónde puede ir una directiva DELIMITER.
+            if token.kind != "executable":
+                at_boundary = token.kind in {";", "delimiter"}
         line += _line_breaks(text, i, end)
         i = end
 
 
-def _statements(text: str, dialect: Dialect) -> Iterator[tuple[list[_Token], bool]]:
+def _statements(text: str, dialect: Dialect) -> Iterator[tuple[list[_Token], bool, int | None]]:
+    """Agrupa los tokens; el último valor es la línea del primer comentario ejecutable."""
     tokens: list[_Token] = []
+    executable: int | None = None
     for token in _tokens(text, dialect):
         if token.kind in {";", "delimiter"}:
-            if tokens:
-                yield tokens, True
-                tokens = []
+            if tokens or executable is not None:
+                yield tokens, True, executable
+                tokens, executable = [], None
             if token.kind == "delimiter":
-                yield [token], True
+                yield [token], True, None
         elif token.kind == "broken":
-            yield tokens or [token], False
+            yield tokens or [token], False, executable
             return
+        elif token.kind == "executable":
+            if executable is None:
+                executable = token.line
         else:
             tokens.append(token)
-    if tokens:
-        yield tokens, True
+    if tokens or executable is not None:
+        yield tokens, True, executable
 
 
 class _ParseError(Exception):
@@ -333,9 +344,15 @@ class _StatementReader:
                 )
         return columns, kind
 
-    def _alter(self, index: int, schema: str, table: str) -> list[ExtractedColumn]:
+    def _alter(
+        self, index: int, schema: str, table: str,
+    ) -> tuple[list[ExtractedColumn], UnrecognizedKind | None]:
         columns = []
+        kind = None
         for start, end in self._parts(index, len(self.tokens)):
+            if self._kind(start) != "word":
+                kind = UnrecognizedKind.UNPARSED
+                continue
             word = self._word(start)
             target = self._skip(start + 1, "column")
             explicit_column = target != start + 1
@@ -362,13 +379,49 @@ class _StatementReader:
                 self._identifier(target)
                 columns.append(self._column(target + 1, end, schema, table,
                                             ColumnOperation.RENAME_COLUMN))
-        return columns
+        return columns, kind
+
+    def _selects_into(self) -> bool:
+        depth = 0
+        for i, token in enumerate(self.tokens):
+            if token.kind == "(":
+                depth += 1
+            elif token.kind == ")":
+                depth = max(depth - 1, 0)
+            elif depth == 0 and self._word(i) == "into":
+                if self._word(i - 1) not in {"insert", "merge"}:
+                    return True
+        return False
+
+    def _creates_composite_type(self) -> bool:
+        if self._word(0) != "create" or self._word(1) != "type":
+            return False
+        names = {"word", "quoted"}
+        if self._kind(2) not in names:
+            return False
+        index = 3
+        if self._kind(index) == "." and self._kind(index + 1) in names:
+            index += 2
+        return self._word(index) == "as" and self._kind(index + 1) == "("
+
+    def _is_unread(self) -> bool:
+        """SQL que puede crear columnas y cuyo contenido no se analiza."""
+        first = self._word(0)
+        if self.mysql:
+            return first == "prepare" and self._word(2) == "from"
+        return (
+            first == "do"
+            or (first in {"select", "with"} and self._selects_into())
+            or self._creates_composite_type()
+        )
 
     def read(self, complete: bool) -> tuple[list[ExtractedColumn], UnrecognizedKind | None]:
         if not complete:
             return [], UnrecognizedKind.UNPARSED
         if self._kind(0) == "delimiter":
             return [], UnrecognizedKind.DELIMITER
+        if self._is_unread():
+            return [], UnrecognizedKind.UNPARSED
         create = self._word(0) == "create"
         if not create and self._word(0) != "alter":
             return [], None
@@ -398,7 +451,7 @@ class _StatementReader:
         schema, table, index = self._table(index)
         if create:
             return self._create(index, schema, table)
-        return self._alter(index, schema, table), None
+        return self._alter(index, schema, table)
 
 
 def read_sql(text: str, *, dialect: Dialect, default_schema: str) -> ReadResult:
@@ -406,7 +459,7 @@ def read_sql(text: str, *, dialect: Dialect, default_schema: str) -> ReadResult:
     statements = 0
     columns: list[ExtractedColumn] = []
     unrecognized: list[UnrecognizedStatement] = []
-    for tokens, complete in _statements(text, dialect):
+    for tokens, complete, executable in _statements(text, dialect):
         statements += 1
         try:
             extracted, kind = _StatementReader(text, tokens, dialect, default_schema).read(complete)
@@ -414,6 +467,10 @@ def read_sql(text: str, *, dialect: Dialect, default_schema: str) -> ReadResult:
             kind = UnrecognizedKind.UNPARSED
         else:
             columns.extend(extracted)
+        line = tokens[0].line if tokens else executable
+        if executable is not None:
+            kind = kind or UnrecognizedKind.UNPARSED
+            line = min(line, executable)
         if kind is not None:
-            unrecognized.append(UnrecognizedStatement(tokens[0].line, kind))
+            unrecognized.append(UnrecognizedStatement(line, kind))
     return ReadResult(statements, tuple(columns), tuple(unrecognized))
