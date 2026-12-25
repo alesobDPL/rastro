@@ -11,6 +11,7 @@ from rastro.llm.client import LLMCallError, TableRequest, TableResponse, TableRe
 ROOT = Path(__file__).resolve().parents[3]
 TEST_KEY = "sk-ficticia-para-pruebas"
 PRIVATE_VALUE = "muestra-inventada-reservada"
+OFFICIAL_URL = "https://api.openai.com/v1"
 VALID_TEXT = (
     '{"columns":[{"column":"tono","is_personal":false,"category":null,'
     '"subcategory":null,"confidence":0.9,"reason":"not_personal"}]}'
@@ -29,6 +30,23 @@ class FakeSDK:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+
+class APIConnectionError(Exception):
+    pass
+
+
+class APITimeoutError(APIConnectionError):
+    pass
+
+
+class RetryAfterError(Exception):
+    def __init__(self, status, headers=None, with_response=True):
+        super().__init__(f"{TEST_KEY} {PRIVATE_VALUE}")
+        self.status_code = status
+        self.body = {"error": {"code": "temporal"}}
+        if with_response:
+            self.response = SimpleNamespace(headers=headers if headers is not None else {})
 
 
 class ProviderError(Exception):
@@ -144,7 +162,8 @@ def test_invalid_response_retried_and_both_attempts_billed():
 
 
 @pytest.mark.parametrize(("outcomes", "kind", "billed_attempts", "waits_expected"), [
-    ([ProviderError(502, usage=sdk_usage()), ProviderError(500)], "provider", 1, 1),
+    ([ProviderError(502, usage=sdk_usage()), ProviderError(500), ProviderError(503)],
+     "provider", 1, 2),
     ([response(PRIVATE_VALUE), response('{"columns":42}')], "invalid_response", 2, 0),
     ([response(status="incomplete")], "incomplete", 1, 0),
     ([response(status="failed")], "provider", 1, 0),
@@ -168,6 +187,136 @@ def test_error_mapping_usage_and_privacy(outcomes, kind, billed_attempts, waits_
         assert PRIVATE_VALUE not in rendered
     public_values = [value for name, value in vars(client).items() if not name.startswith("_")]
     assert TEST_KEY not in public_values
+
+
+TRANSIENT_FAILURES = [
+    pytest.param(lambda: TimeoutError(f"{TEST_KEY} {PRIVATE_VALUE}"), id="timeout"),
+    pytest.param(lambda: ConnectionError(f"{TEST_KEY} {PRIVATE_VALUE}"), id="connection"),
+    pytest.param(lambda: APITimeoutError(f"{TEST_KEY} {PRIVATE_VALUE}"), id="sdk-timeout"),
+    pytest.param(lambda: APIConnectionError(f"{TEST_KEY} {PRIVATE_VALUE}"), id="sdk-connection"),
+]
+
+
+@pytest.mark.parametrize("failure", TRANSIENT_FAILURES)
+@pytest.mark.parametrize("failures", [1, 2])
+def test_network_failures_are_retried_until_success(failure, failures):
+    client, sdk, waits = make_client(*[failure() for _ in range(failures)], response())
+    assert client.classify(table_request()).usage == expected_usage()
+    assert len(sdk.calls) == failures + 1
+    assert waits == [0.5, 2][:failures]
+
+
+@pytest.mark.parametrize("failure", TRANSIENT_FAILURES)
+def test_three_network_failures_give_provider_error(failure):
+    client, sdk, waits = make_client(failure(), failure(), failure())
+    with pytest.raises(LLMCallError) as caught:
+        client.classify(table_request())
+    assert caught.value.kind == "provider"
+    assert len(sdk.calls) == 3
+    assert waits == [0.5, 2]
+    for rendered in (str(caught.value), repr(caught.value)):
+        assert TEST_KEY not in rendered
+        assert PRIVATE_VALUE not in rendered
+
+
+@pytest.mark.parametrize(("header", "expected"), [
+    ("7", 7), ("120", 30), ("1", 1), ("0.2", 0.5), ("0", 0.5),
+    ("-1", 0.5), ("nan", 0.5), ("inf", 0.5),
+    ("Wed, 21 Oct 2026 07:28:00 GMT", 0.5), ("", 0.5), (None, 0.5),
+])
+def test_retry_after_is_bounded_and_validated(header, expected):
+    headers = {} if header is None else {"Retry-After": header}
+    client, _, waits = make_client(RetryAfterError(429, headers), response())
+    client.classify(table_request())
+    assert waits == [expected]
+
+
+def test_retry_after_applies_to_the_second_wait_with_a_floor_of_two_seconds():
+    client, _, waits = make_client(
+        RetryAfterError(503, {"Retry-After": "7"}), RetryAfterError(503, {"Retry-After": "1"}),
+        response(),
+    )
+    client.classify(table_request())
+    assert waits == [7, 2]
+
+
+def test_retry_after_without_response_uses_normal_wait():
+    client, _, waits = make_client(RetryAfterError(503, with_response=False), response())
+    client.classify(table_request())
+    assert waits == [0.5]
+
+
+def test_unreadable_retry_after_never_raises():
+    class BrokenHeaders:
+        def get(self, *_):
+            raise RuntimeError(TEST_KEY)
+
+    client, _, waits = make_client(RetryAfterError(503, BrokenHeaders()), response())
+    client.classify(table_request())
+    assert waits == [0.5]
+
+
+def test_mixed_failures_never_exceed_three_requests():
+    client, sdk, waits = make_client(response(PRIVATE_VALUE), ProviderError(503),
+                                     response(PRIVATE_VALUE))
+    with pytest.raises(LLMCallError) as caught:
+        client.classify(table_request())
+    assert caught.value.kind == "invalid_response"
+    assert caught.value.usage == expected_usage(2)
+    assert len(sdk.calls) == 3
+    assert waits == [2]
+
+
+def test_invalid_json_is_retried_only_once():
+    client, sdk, _ = make_client(response(PRIVATE_VALUE), response(PRIVATE_VALUE), response())
+    with pytest.raises(LLMCallError) as caught:
+        client.classify(table_request())
+    assert caught.value.kind == "invalid_response"
+    assert len(sdk.calls) == 2
+
+
+def test_factory_rejects_sdk_without_responses(monkeypatch):
+    from rastro.llm.openai_client import IncompatibleExtra, MissingExtra, make_openai_client
+
+    module = ModuleType("openai")
+    module.OpenAI = lambda **kwargs: SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "openai", module)
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_KEY)
+    with pytest.raises(IncompatibleExtra) as caught:
+        make_openai_client("gpt-6-luna", "low")
+    assert issubclass(IncompatibleExtra, MissingExtra)
+    assert str(caught.value) == (
+        'La versión de openai instalada no sirve para la capa IA. '
+        'Actualiza: pip install --upgrade "rastro-cl[llm]"'
+    )
+
+
+def test_factory_ignores_base_url_from_environment(monkeypatch):
+    from rastro.llm.openai_client import make_openai_client
+
+    module = ModuleType("openai")
+    options = {}
+
+    def build_sdk(**kwargs):
+        options.update(kwargs)
+        return FakeSDK()
+
+    module.OpenAI = build_sdk
+    monkeypatch.setitem(sys.modules, "openai", module)
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_KEY)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    make_openai_client("gpt-6-luna", "low")
+    assert options["base_url"] == OFFICIAL_URL
+
+
+def test_real_sdk_ignores_base_url_from_environment(monkeypatch):
+    pytest.importorskip("openai")
+    from rastro.llm.openai_client import make_openai_client
+
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_KEY)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    client = make_openai_client("gpt-6-luna", "low")
+    assert str(client._sdk.base_url) == "https://api.openai.com/v1/"
 
 
 def test_factory_needs_environment_key(monkeypatch):
@@ -208,7 +357,7 @@ def test_factory_constructs_sdk_without_automatic_retries(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", TEST_KEY)
     client = make_openai_client("gpt-6-luna", "low", system_prompt="Clasifica.")
     assert isinstance(client, OpenAIClient)
-    assert options == {"api_key": TEST_KEY, "max_retries": 0}
+    assert options == {"api_key": TEST_KEY, "max_retries": 0, "base_url": OFFICIAL_URL}
     client.classify(table_request())
     assert sdk.calls[0]["instructions"] == "Clasifica."
     assert sdk.calls[0]["timeout"] == 60
@@ -221,9 +370,10 @@ def test_direct_constructor_builds_sdk_with_supplied_key(monkeypatch):
     sdk = FakeSDK(response())
     module = ModuleType("openai")
 
-    def build_sdk(*, api_key, max_retries):
+    def build_sdk(*, api_key, max_retries, base_url):
         assert api_key == TEST_KEY
         assert max_retries == 0
+        assert base_url == OFFICIAL_URL
         return sdk
 
     module.OpenAI = build_sdk
@@ -262,7 +412,7 @@ def test_imports_do_not_load_openai():
 def test_openai_is_only_an_optional_dependency():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     extras = project["optional-dependencies"]
-    assert extras["llm"] == ["openai>=1.0"]
+    assert extras["llm"] == ["openai>=3.60.0,<4"]
     usual_dependencies = project["dependencies"] + extras["dev"]
     assert not any(dep.lower().startswith("openai") for dep in usual_dependencies)
 
