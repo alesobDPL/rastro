@@ -19,12 +19,27 @@ _TOKEN_CONTEXT = frozenset({
     "access", "refresh", "auth", "api", "session", "bearer", "reset", "csrf", "acceso", "sesion",
     "usuario",
 })
-_CLAVE_CONTEXT = frozenset({"acceso", "usuario", "secreta", "privada", "api", "sesion"})
+_CLAVE_CONTEXT = frozenset({
+    "acceso", "usuario", "secreta", "privada", "api", "sesion", "unica", "sii",
+})
+# PostgreSQL pasa a minúsculas los nombres sin comillas ("accessToken" queda como un solo token),
+# así que las formas pegadas se enumeran y se comparan como token entero.
+_TOKEN_PREFIXES = ("access", "refresh", "auth", "api", "session", "bearer", "reset", "csrf")
+_WHOLE_CREDENTIAL_TOKENS = (
+    frozenset({"pass", "passcode", "passcodes", "credential", "credentials"})
+    | frozenset(prefix + word for prefix in _TOKEN_PREFIXES for word in _TOKEN_WORDS)
+    | frozenset(prefix + word for prefix in _KEY_PREFIXES for word in _KEY_WORDS)
+    | _with_plurals({
+        "clientsecret", "apisecret", "appsecret", "claveacceso", "claveusuario", "clavesecreta",
+        "claveprivada", "claveapi", "clavesesion", "claveunica", "clavesii", "tokenacceso",
+        "tokensesion",
+    })
+)
 
 
 def _is_credential_name(name: str) -> bool:
     tokens = normalize_name(name)
-    if any(token in _CREDENTIAL_WORDS for token in tokens):
+    if any(token in _CREDENTIAL_WORDS or token in _WHOLE_CREDENTIAL_TOKENS for token in tokens):
         return True
     if any(sub in token for token in tokens for sub in _CREDENTIAL_SUBSTRINGS):
         return True
