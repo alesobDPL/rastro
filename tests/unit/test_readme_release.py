@@ -155,3 +155,17 @@ def test_readme_docker_current_version_and_host_database(readme):
     assert "-e RASTRO_DB_URL " in docker
     assert "--add-host=host.docker.internal:host-gateway" in docker
     assert not re.search(r"://[^\s/]*:[^\s/]*@", docker)
+
+
+def test_readme_introduction_states_the_ai_exception(readme):
+    introduction = readme.split("\n## ", 1)[0]
+    keywords = ("salvo", "`--llm`", "OpenAI", "(#capa-de-ia-opcional)", "ya enmascaradas")
+    missing = [keyword for keyword in keywords if keyword not in introduction]
+    assert not missing, f"Faltan en la introducción: {missing}"
+
+
+def test_readme_docker_host_database_listening_only_on_loopback(readme):
+    docker = section(readme, "## Docker")
+    keywords = ("`127.0.0.1`", "escuchar", "interfaz que usa Docker", "todas las redes")
+    missing = [keyword for keyword in keywords if keyword not in docker]
+    assert not missing, f"Faltan en «## Docker»: {missing}"

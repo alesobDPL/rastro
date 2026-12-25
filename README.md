@@ -1,6 +1,6 @@
 # rastro
 
-Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte, **sin que los datos salgan de tu máquina**: todo corre en local y los valores de las muestras se guardan enmascarados en el JSON.
+Copiloto local de cumplimiento de la Ley 21.719 (Chile). Inventaría los datos personales de una base de datos PostgreSQL o MySQL, los clasifica por sensibilidad y entrega un reporte. Todo corre en local, **sin que los datos salgan de tu máquina**, salvo que actives la [capa de IA](#capa-de-ia-opcional) (`--llm`), que envía a OpenAI los nombres de esquema, tablas y columnas, otros metadatos de las tablas y unas pocas muestras ya enmascaradas. Los valores de las muestras se guardan enmascarados en el JSON.
 
 ## Métricas medidas
 
@@ -75,6 +75,8 @@ Después, escanea:
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -e RASTRO_DB_URL --add-host=host.docker.internal:host-gateway ghcr.io/alesobdpl/rastro:0.1.1 scan -o reporte.json
 ```
+
+En Linux, si la base solo escucha en `127.0.0.1`, el contenedor no la alcanza por `host.docker.internal`. La base tiene que escuchar también en la interfaz que usa Docker y permitir esa conexión en su configuración de acceso; no hace falta abrirla a todas las redes.
 
 Usa la etiqueta de la versión exacta (`0.1.1`). La etiqueta `latest` solo existe para versiones finales. Si importa la reproducibilidad, fija la imagen por digest (`ghcr.io/alesobdpl/rastro@sha256:…`).
 
