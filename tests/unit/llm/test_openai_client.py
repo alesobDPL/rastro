@@ -155,22 +155,47 @@ def test_transient_error_waits_once_then_succeeds(status):
     assert 0 < waits[0] < 5
 
 
-def test_invalid_response_retried_and_both_attempts_billed():
-    client, sdk, _ = make_client(response(PRIVATE_VALUE), response())
-    assert client.classify(table_request()).usage == expected_usage(2)
+def test_invalid_response_is_not_retried_by_the_client():
+    client, sdk, waits = make_client(response(PRIVATE_VALUE), response())
+    with pytest.raises(LLMCallError) as caught:
+        client.classify(table_request())
+    assert caught.value.kind == "invalid_response"
+    assert caught.value.usage == expected_usage()
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert len(sdk.calls) == 1
+    assert waits == []
+
+
+@pytest.mark.parametrize(("replies", "failed_calls"), [
+    ([PRIVATE_VALUE, VALID_TEXT], 0), ([PRIVATE_VALUE, PRIVATE_VALUE], 1),
+])
+def test_layer_repeats_invalid_response_only_once(replies, failed_calls):
+    from rastro.llm.layer import LLMOptions, run_llm_layer
+    from rastro.models import Column, Table
+
+    column = Column(name="tono", status="not_personal", data_type="text", nullable=True,
+                    null_ratio=None, sensitive=False, categories=[], masked_samples=[],
+                    findings=[])
+    table = Table(schema_name="esmaltes", name="colores", estimated_rows=None, sampled_rows=0,
+                  error=None, columns=[column])
+    client, sdk, _ = make_client(*map(response, replies), response())
+    _, _, summary = run_llm_layer([table], {}, {}, LLMOptions(), client, None)
     assert len(sdk.calls) == 2
+    assert summary.calls == summary.sent_columns == 1
+    assert summary.failed_calls == failed_calls
+    assert summary.input_tokens == 80 and summary.output_tokens == 40
 
 
 @pytest.mark.parametrize(("outcomes", "kind", "billed_attempts", "waits_expected"), [
     ([ProviderError(502, usage=sdk_usage()), ProviderError(500), ProviderError(503)],
      "provider", 1, 2),
-    ([response(PRIVATE_VALUE), response('{"columns":42}')], "invalid_response", 2, 0),
+    ([response('{"columns":42}')], "invalid_response", 1, 0),
+    ([ProviderError(503, usage=sdk_usage()), response(PRIVATE_VALUE)], "invalid_response", 2, 1),
     ([response(status="incomplete")], "incomplete", 1, 0),
     ([response(status="failed")], "provider", 1, 0),
     ([ProviderError(401)], "auth", 0, 0),
     ([ProviderError(429, "insufficient_quota")], "quota", 0, 0),
     ([RuntimeError(f"{TEST_KEY} {PRIVATE_VALUE}")], "provider", 0, 0),
-    ([response(PRIVATE_VALUE), ProviderError(401)], "auth", 1, 0),
 ])
 def test_error_mapping_usage_and_privacy(outcomes, kind, billed_attempts, waits_expected):
     client, sdk, waits = make_client(*outcomes)
@@ -257,22 +282,14 @@ def test_unreadable_retry_after_never_raises():
 
 
 def test_mixed_failures_never_exceed_three_requests():
-    client, sdk, waits = make_client(response(PRIVATE_VALUE), ProviderError(503),
-                                     response(PRIVATE_VALUE))
+    client, sdk, waits = make_client(ProviderError(503), ProviderError(503),
+                                     response(PRIVATE_VALUE), response())
     with pytest.raises(LLMCallError) as caught:
         client.classify(table_request())
     assert caught.value.kind == "invalid_response"
-    assert caught.value.usage == expected_usage(2)
+    assert caught.value.usage == expected_usage()
     assert len(sdk.calls) == 3
-    assert waits == [2]
-
-
-def test_invalid_json_is_retried_only_once():
-    client, sdk, _ = make_client(response(PRIVATE_VALUE), response(PRIVATE_VALUE), response())
-    with pytest.raises(LLMCallError) as caught:
-        client.classify(table_request())
-    assert caught.value.kind == "invalid_response"
-    assert len(sdk.calls) == 2
+    assert waits == [0.5, 2]
 
 
 def test_factory_rejects_sdk_without_responses(monkeypatch):

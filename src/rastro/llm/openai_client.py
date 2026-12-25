@@ -136,7 +136,6 @@ class OpenAIClient:
         text_format = {"type": "json_schema", "name": "table_response", "schema": schema,
                        "strict": True}
         usage = Usage(input_tokens=0, cached_input_tokens=0, output_tokens=0, reasoning_tokens=0)
-        invalid_seen = False
         for attempt in range(MAX_REQUESTS):
             try:
                 response = self._sdk.responses.create(
@@ -164,10 +163,7 @@ class OpenAIClient:
             try:
                 parsed = TableResponse.model_validate_json(response.output_text)
             except ValidationError:
-                if invalid_seen:
-                    break
-                invalid_seen = True
-                continue
+                break  # La capa decide si el presupuesto permite repetir.
             return TableResult(verdicts=parsed.columns, usage=usage)
         raise LLMCallError("invalid_response", usage=usage)
 
