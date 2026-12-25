@@ -75,6 +75,12 @@ _ENTITIES = [
     )
 ]
 _MARKERS = tuple(marker for marker, _ in _ENTITIES) + ("<NOMBRE>", "<CODIGO>")
+_MARKER_PATTERN = re.compile("|".join(re.escape(marker) for marker in _MARKERS))
+_LETTERS = re.compile(r"[^\W\d_]+")
+_CREDENTIAL_PREFIX = re.compile(
+    r"(?<![^\W_])(?:sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xoxa-|xoxb-|xoxp-"
+    r"|xoxr-|xoxs-|hf_|npm_|AKIA|ASIA|AIza|eyJ|SG\.)"
+)
 
 
 def _fragments(text: str, level: int = 0) -> Iterator[tuple[str, bool]]:
@@ -108,10 +114,7 @@ def _is_acronym(core: str) -> bool:
     return len(core) in (2, 3) and core.isalpha() and core.isupper()
 
 
-def _mask_token(token: str, sentence_start: bool) -> str:
-    core = token.strip(_EDGES)
-    if not core:
-        return token
+def _mask_whole_token(token: str, core: str, sentence_start: bool) -> str:
     parts = _name_parts(core)
     if all(part.isalpha() for part in parts):
         if ((core[0].isupper() and not sentence_start and not _is_acronym(core))
@@ -121,6 +124,98 @@ def _mask_token(token: str, sentence_start: bool) -> str:
     if len(masked) >= 8 and ("@" in masked or ("#" in masked and any(c.isalpha() for c in masked))):
         masked = "<CODIGO>"
     return token.replace(core, masked, 1)
+
+
+def _camel_chunks(sequence: str) -> list[str]:
+    """Divide en minúscula→Mayúscula y en sigla→palabra (`IDPedro` da `ID` y `Pedro`)."""
+    chunks = []
+    start = 0
+    for i in range(1, len(sequence)):
+        if not sequence[i].isupper():
+            continue
+        previous = sequence[i - 1]
+        if previous.islower() or (previous.isupper() and i + 1 < len(sequence)
+                                  and sequence[i + 1].islower()):
+            chunks.append(sequence[start:i])
+            start = i
+    chunks.append(sequence[start:])
+    return chunks
+
+
+def _anomalous_case(sequence: str) -> bool:
+    if sequence.islower() or sequence.isupper() or not any(c.isupper() for c in sequence):
+        return False
+    if sequence[0].isupper() and not any(c.isupper() for c in sequence[1:]):
+        return False
+    # Cada tramo es una letra (la única que puede ser mayúscula) seguida de no mayúsculas.
+    chunks = 1 + sum(1 for c in sequence[1:] if c.isupper())
+    return len(sequence) / chunks < 3
+
+
+def _is_consonant_run(sequence: str) -> bool:
+    folded = _fold(sequence)
+    vowels = sum(folded.count(v) for v in "aeiou")
+    return len(set(folded)) >= 8 and vowels / len(folded) < 0.25
+
+
+def _is_opaque(core: str) -> bool:
+    for match in _CREDENTIAL_PREFIX.finditer(core):
+        if len(core) - match.start() >= 12:
+            return True
+    for match in _LETTERS.finditer(core):
+        sequence = match[0]
+        if len(sequence) >= 8 and _anomalous_case(sequence):
+            return True
+        if len(sequence) >= 16 and _is_consonant_run(sequence):
+            return True
+    return False
+
+
+def _mask_sequence(sequence: str, words: frozenset[str]) -> str:
+    if _fold(sequence) in words:
+        return "<NOMBRE>"
+    chunks = _camel_chunks(sequence)
+    if len(chunks) == 1:
+        return sequence
+    return "".join("<NOMBRE>" if len(chunk) >= 2 and _fold(chunk) in words else chunk
+                   for chunk in chunks)
+
+
+def _mask_names_in(core: str) -> str:
+    words = name_dictionary()
+
+    def mask_text(text: str) -> str:
+        return _LETTERS.sub(lambda match: _mask_sequence(match[0], words), text)
+
+    pieces = []
+    start = 0
+    for marker in _MARKER_PATTERN.finditer(core):
+        pieces.append(mask_text(core[start:marker.start()]))
+        pieces.append(marker[0])
+        start = marker.end()
+    pieces.append(mask_text(core[start:]))
+    return "".join(pieces)
+
+
+def _mask_token(token: str, sentence_start: bool) -> str:
+    core = token.strip(_EDGES)
+    if not core:
+        return token
+    result = _mask_whole_token(token, core, sentence_start)
+    if _name_markers(result) > _name_markers(token):
+        return result
+    normalized = unicodedata.normalize("NFC", core)
+    if _is_opaque(normalized):
+        return token.replace(core, "<CODIGO>", 1)
+    names_masked = _mask_names_in(normalized)
+    if names_masked == normalized:
+        return result
+    digits_masked = "".join("#" if c.isdigit() else c for c in names_masked)
+    return token.replace(core, digits_masked, 1)
+
+
+def _name_markers(text: str) -> int:
+    return text.count("<NOMBRE>") + text.count("<CODIGO>")
 
 
 def _propagate_name(token: str, fragment: str, end: int) -> str:
