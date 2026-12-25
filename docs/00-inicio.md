@@ -2,10 +2,11 @@
 
 Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales de una base de datos y un repositorio, los clasifica por sensibilidad y recomienda acciones, sin que los datos salgan del servidor.
 
-## Estado actual · actualizado 2026-12-22
+## Estado actual · actualizado 2026-12-24
 
 - **Fase:** F1 a F5 terminadas, en `main` y publicadas en origin; la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49343396713): 1436 OK, 27 omitidas). F6 terminada, **fusionada en `main` y publicada en origin** (2026-12-15, merge `c90375a`, punta `0970b1d`); la CI en Linux pasó ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/49640857092): 1778 OK, 29 omitidas; sin MySQL).
 - **Funcionalidad activa:** F7 Publicación; [spec](superpowers/specs/2026-12-16-publicacion-design.md) y [plan](superpowers/plans/2026-12-16-publicacion.md) (15 tareas en 8 lotes) **Aprobados** el 2026-12-16; rama `feat/publicacion`. Anterior, ya en `main`: F6 Privacy CI (una GitHub Action que comenta en los PR cuando una migración `.sql` añade una columna con datos personales sin clasificar). [Spec](superpowers/specs/2026-12-14-privacy-ci-design.md) y [plan](superpowers/plans/2026-12-14-privacy-ci.md) **Aprobados** el 2026-12-14. Merge local y push de `main` **Aprobados** por el propietario el 2026-12-15 («Sí, merge local», «Sí, push»): sin conflictos; sobre `main` fusionado, 1878 OK y 49 omitidas (15 min 39 s), `ruff` limpio. La rama `feat/privacy-ci` y sus worktrees siguen sin borrar.
+- **Versión en preparación:** `0.1.1` (rama `feat/version-0-1-1`, desde `feat/publicacion`). [Plan](superpowers/plans/2026-12-24-version-0-1-1.md), enmiendas EN-1 y EN-2 y precisiones P-A a P-C **Aprobados** el 2026-12-24, ya aplicados en los specs de F2 y F6. Origen: revisión completa del proyecto (informe **Propuesto**, en `docs/privado/`). Lote 1: E99, E100 y E103 (`listo`); lote 2: E102 y E104 (`listo`, tras el lote 1); lote 3: E101 (borrador, al final). **Siguiente paso:** lanzar el lote 1 cuando el propietario elija la cuenta de Codex. Subir `__version__` a `0.1.1`, el ensayo, el tag y el release necesitan su sí aparte. `OPENAI_BASE_URL` deja de tener efecto en `0.1.1`, sin opción alternativa.
 - **Lote en curso:** ninguno; F7 cerrada (lotes 0 a 8 integrados y publicados). Lotes 0 a 4 de F7 cerrados e integrados en `feat/publicacion`. Lote 5 (T12, `0.1.0rc1`): **E94 aceptado e integrado** en `feat/publicacion` (2026-12-21; suite del conjunto: 2045 pasadas, 48 omitidas, sin Postgres ni MySQL). Las tareas O1–O5 del propietario están hechas (2026-12-21): cuentas de PyPI y TestPyPI, *pending publishers*, entornos `testpypi` y `pypi`, ruleset de tags `v*`, y el nombre `rastro-cl` libre en ambos (404 el 2026-12-21, repetido tras integrar E94; se vuelve a repetir justo antes del tag, R1). El propietario aún debe confirmar en los ajustes de cada entorno que figura como revisor.
 - **Último avance:** 2026-12-17: E89 a E93 **aceptados** por el propietario e integrados en `feat/publicacion` local; E91 con una ronda. Suite completa 2045 OK, 48 omitidas (sin bases levantadas); con PostgreSQL y MySQL, sobre el mismo código, 2086 OK y 7 omitidas; `ruff` limpio. `feat/publicacion` subida con autorización y la CI de `a4bab7a` **pasó** ([ejecución](https://github.com/alesobDPL/rastro/actions/runs/50101733186): en Linux, con PostgreSQL y MySQL, 2086 OK y 7 omitidas; paquete, imagen y *locks* correctos). El humo real contra TestPyPI, PyPI y GHCR sigue sin ejecutar.
 - **Bloqueos:** ninguno. En Windows, dos cuentas de Codex a la vez bloquean los usuarios del sandbox: no lanzar con otro Codex de distinta cuenta en el equipo.
@@ -114,6 +115,12 @@ Copiloto local de cumplimiento de la Ley 21.719: inventaria los datos personales
 | E95 guion VHS del GIF (T13) | F7 · lote 6 | integrado; GIF grabado (`3bba0f1`) | Ninguno |
 | E96 README de `0.1.0`: métricas, demo y Docker (T14) | F7 · lote 7 | integrado | Ninguno |
 | E97 versión final `0.1.0` (T15) | F7 · lote 7 | integrado | Ninguno |
+| E99 enmascarado por subpalabra y tokens opacos (0.1.1) | 0.1.1 · lote 1 | listo | Lanzar (cuenta de Codex a elegir) |
+| E100 credenciales fuera de las candidatas de la IA (0.1.1) | 0.1.1 · lote 1 | listo | Lanzar |
+| E103 cliente OpenAI: reintentos y URL oficial (0.1.1) | 0.1.1 · lote 1 | listo | Lanzar |
+| E102 presupuesto con resultado parcial y fallos visibles (0.1.1) | 0.1.1 · lote 2 | listo | Tras integrar el lote 1 |
+| E104 SQL no leído registrado como `unparsed` (0.1.1) | 0.1.1 · lote 2 | listo | Tras integrar el lote 1 |
+| E101 README de 0.1.1 | 0.1.1 · lote 3 | borrador | Tras integrar el lote 2 |
 
 <!-- Fases: descubrimiento | diseño | plan | implementación | revisión | despliegue.
      Este bloque es el índice; el detalle de cada encargo vive en su Seguimiento (docs/privado/encargos/).
