@@ -40,8 +40,8 @@ def test_readme_measured_metrics(readme):
         "Medición", "Fecha", "Versión", "Partición", "Precisión", "Exhaustividad",
         "Exhaustividad en sensibles",
     ]
-    assert len(rows) == 4
-    seen = set()
+    assert len(rows) == 5
+    anchors = []
     for row in rows:
         assert len(row) == len(header)
         measurement, date, version, partition, *metrics = row
@@ -54,8 +54,16 @@ def test_readme_measured_metrics(readme):
         reported_metrics = re.findall(r"\d+,\d+", section(readme, heading))
         for metric in metrics:
             assert metric in reported_metrics, f"La cifra {metric} no aparece en {heading}."
-        seen.add(anchor)
-    assert seen == sections.keys()
+        anchors.append(anchor)
+    ai, rules, code, migrations = (
+        "#resultados-con-la-capa-de-ia-2026-11-30",
+        "#resultados-2026-11-27",
+        "#resultados-del-escaneo-de-código-2026-12-10",
+        "#medición-frente-a-rastro-scan",
+    )
+    assert anchors == [ai, ai, rules, code, migrations]
+    assert rows[0][0].startswith("[Solo reglas (`rastro scan`)]")
+    assert rows[0][3:] == ["`sealed`", "0,500", "0,327", "0,000"]
 
 
 def test_readme_privacy_ci_demo(readme):
@@ -78,3 +86,72 @@ def test_readme_action_hashes(readme):
     action = section(readme, "### Usar la action en un pull request")
     assert "https://github.com/alesobDPL/rastro/blob/main/requirements/action.lock" in action
     assert "--require-hashes" in action
+
+
+def test_readme_sealed_is_the_best_estimate(readme):
+    for heading in ("## Métricas medidas", "### Resultados (2026-11-27)"):
+        content = section(readme, heading)
+        sentences = [s for s in re.split(r"(?<=\.)\s|\n", content) if "mejor estim" in s]
+        assert sentences, f"Falta la mejor estimación en {heading}."
+        for sentence in sentences:
+            assert "holdout" not in sentence
+            assert "sealed" in sentence or "sellado" in sentence
+        assert re.search(r"ninguna columna sensible", content)
+
+
+@pytest.mark.parametrize(
+    ("heading", "keywords"),
+    [
+        (
+            "## Capa de IA (opcional)",
+            ("credencial", "camelCase", "JSON", "pperez", "OPENAI_BASE_URL"),
+        ),
+        (
+            "## Capa de IA (opcional)",
+            ("código 0", "3 llamadas", "failed_calls", "skipped_budget", "stderr", "cortada"),
+        ),
+        (
+            "## Reportes y rastro.yml",
+            ("forma", "verificador", "host", "puerto", "dato interno", "rastro report"),
+        ),
+        (
+            "### Límites de Privacy CI",
+            (
+                "`DO`", "SELECT … INTO", "CREATE TYPE", "PREPARE", "/*!",
+                "ALTER TABLE t * ADD COLUMN", "a mano", "sin aviso",
+            ),
+        ),
+        (
+            "## Límites conocidos de esta versión",
+            ("`jsonb`", "no personal", "5 valores no nulos"),
+        ),
+        (
+            "### Qué no detecta",
+            (
+                "user.email.lower()", "rut.strip()", "JSON.stringify(user)", "vars(user)",
+                'f"{user}"', "{...user}",
+            ),
+        ),
+    ],
+)
+def test_readme_describes_behaviour(readme, heading, keywords):
+    content = section(readme, heading)
+    missing = [keyword for keyword in keywords if keyword not in content]
+    assert not missing, f"Faltan en «{heading}»: {missing}"
+
+
+def test_readme_says_samples_are_stored_masked(readme):
+    introduction = readme.split("\n## ", 1)[0]
+    assert "nunca se guardan" not in introduction
+    assert re.search(r"enmascarad\w* en el JSON", introduction)
+
+
+def test_readme_docker_current_version_and_host_database(readme):
+    docker = section(readme, "## Docker")
+    assert "ghcr.io/alesobdpl/rastro:0.1.1" in docker
+    assert "0.1.0" not in docker
+    assert '--user "$(id -u):$(id -g)"' in docker
+    assert "10001" in docker
+    assert "-e RASTRO_DB_URL " in docker
+    assert "--add-host=host.docker.internal:host-gateway" in docker
+    assert not re.search(r"://[^\s/]*:[^\s/]*@", docker)
